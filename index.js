@@ -979,14 +979,22 @@ async function listModels(settings, signal) {
  * @param res - the server response.
  * @param config - the bundle row's raw configuration.
  */
-async function handleConfigRoute(req, res, config) {
+async function handleConfigRoute(req, res, ctx, config) {
   try {
     if (req.method === 'GET' || req.method === 'HEAD') {
       sendJson(res, 200, publicState(await currentSettings(config)))
       return
     }
     if (req.method === 'POST' || req.method === 'PUT') {
-      sendJson(res, 200, await configure(config, await readJsonBody(req)))
+      const state = await configure(config, await readJsonBody(req))
+      // Tell open model directories that the advertised chat catalog may have
+      // changed; the registration itself is unchanged.
+      try {
+        ctx.emit('llm/models-updated', CHAT_PROVIDER)
+      } catch {
+        // Observers are optional; a missing llm service is not an error here.
+      }
+      sendJson(res, 200, state)
       return
     }
     res.setHeader('allow', 'GET, POST')
@@ -1658,7 +1666,13 @@ function activate(ctx, config) {
       return { kind: 'other', card: 'generic', title: keys.length === 0 ? 'Read image configuration' : `Update image configuration: ${keys.join(', ')}`, rawInput: args }
     },
     async execute(args) {
-      return configure(config, args ?? {})
+      const state = await configure(config, args ?? {})
+      try {
+        ctx.emit('llm/models-updated', CHAT_PROVIDER)
+      } catch {
+        // Optional notification only.
+      }
+      return state
     },
   })
 
@@ -1704,6 +1718,21 @@ function activate(ctx, config) {
   ctx.inject(['llm'], chatCtx => {
     CHAT_STATUS.serviceFound = true
     try {
+      // Declare the route in the configurable-provider directory first: model
+      // pickers and settings surfaces read that directory, not raw adapters.
+      if (typeof chatCtx.llm.registerConfigurableProviders === 'function') {
+        try {
+          chatCtx.llm.registerConfigurableProviders([{
+            provider: CHAT_PROVIDER,
+            displayName: 'GPT (plugin)',
+            settingsNs: 'gpt-image',
+            settingsPath: ['chat'],
+            defaultBaseURL: DEFAULTS.chatBaseUrl,
+          }])
+        } catch (error) {
+          CHAT_STATUS.error = error instanceof Error ? error.message : String(error)
+        }
+      }
       // The registration is disposed with this plugin's fiber. Without a chat key
       // the adapter advertises no models, so the picker stays exactly as before.
       chatCtx.llm.registerAdapter([CHAT_PROVIDER], createChatAdapter(() => currentSettings(config)))
@@ -1725,7 +1754,7 @@ function activate(ctx, config) {
   const webServer = ctx.get('webServer')
   if (webServer !== undefined && typeof webServer.register === 'function') {
     const register = (path, handler) => ctx.effect(() => webServer.register({ kind: 'exact', path, handler }))
-    register(ROUTES.config, (req, res) => handleConfigRoute(req, res, config))
+    register(ROUTES.config, (req, res) => handleConfigRoute(req, res, ctx, config))
     register(ROUTES.models, (req, res) => handleModelsRoute(req, res, config))
     register(ROUTES.test, (req, res) => handleTestRoute(req, res, config))
     register(ROUTES.gallery, (req, res) => handleGalleryRoute(req, res, ctx, config))
