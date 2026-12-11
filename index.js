@@ -16,7 +16,7 @@
  *
  * @module dsh-plugin-gpt-image
  */
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -188,6 +188,20 @@ async function writeStoredOptions(options) {
   const file = optionsFile()
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, `${JSON.stringify(options, null, 2)}\n`, 'utf8')
+}
+
+/** Append one line to the chat call log used to diagnose routing. */
+async function logChatCall(settings, options) {
+  try {
+    const file = join(dirname(optionsFile()), 'gpt-image.chat.log')
+    const images = (Array.isArray(options?.messages) ? options.messages : [])
+      .flatMap(message => (Array.isArray(message?.content) ? message.content : []))
+      .filter(block => block?.type === 'image').length
+    const line = `${new Date().toISOString()} provider=${CHAT_PROVIDER} model=${options?.model} endpoint=${settings?.chatBaseUrl} messages=${options?.messages?.length ?? 0} images=${images}\n`
+    await appendFile(file, line, 'utf8')
+  } catch {
+    // Diagnostics must never break a chat call.
+  }
 }
 
 /**
@@ -1371,6 +1385,7 @@ async function* sseLines(body) {
  */
 async function* streamChat(getSettings, getAttachments, options) {
   const settings = await getSettings()
+  await logChatCall(settings, options)
   if (settings.chatApiKey.length === 0) {
     yield { type: 'finish', reason: { kind: 'error', failure: { message: 'no chat API key configured', code: 'NO_CHAT_KEY' } } }
     return
