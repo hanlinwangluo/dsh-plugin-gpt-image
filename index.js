@@ -1235,12 +1235,70 @@ function contentText(content) {
 }
 
 /**
+ * Encode binary bytes as canonical base64.
+ * @param bytes - the raw bytes.
+ * @returns base64 text.
+ */
+function toBase64(bytes) {
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64')
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+/**
+ * The request projection this adapter asks for when reading a stored image.
+ * @param image - the durable image reference.
+ * @returns dimensions and byte target for the model request.
+ */
+function chatImageTarget(image) {
+  const clamp = value => (Number.isFinite(value) && value > 0 ? Math.min(value, 2048) : 1024)
+  return { width: clamp(image?.width), height: clamp(image?.height), maxBytes: 5 * 1024 * 1024 }
+}
+
+/**
+ * Convert one user message into OpenAI content, inlining images as data URLs.
+ * @param content - the message content blocks.
+ * @param getAttachments - resolves the attachments service.
+ * @returns a plain string when text-only, otherwise an OpenAI content array.
+ */
+async function userContent(content, getAttachments) {
+  const blocks = Array.isArray(content) ? content : [{ type: 'text', text: content ?? '' }]
+  const parts = []
+  let images = 0
+  for (const block of blocks) {
+    if (block?.type === 'text') {
+      parts.push({ type: 'text', text: block.text ?? '' })
+      continue
+    }
+    if (block?.type === 'image' && block.attachment) {
+      try {
+        const attachments = await getAttachments()
+        if (attachments === undefined) throw new Error('the attachments service is unavailable')
+        const stored = await attachments.readImageRequest(block.attachment, chatImageTarget(block.attachment))
+        parts.push({ type: 'image_url', image_url: { url: `data:${stored.mediaType};base64,${toBase64(stored.data)}` } })
+        images += 1
+      } catch (error) {
+        parts.push({ type: 'text', text: `[image could not be read: ${error instanceof Error ? error.message : String(error)}]` })
+      }
+      continue
+    }
+    if (block?.type === 'file' && block.attachment) {
+      parts.push({ type: 'text', text: `[attachment: ${block.attachment.name ?? 'file'}]` })
+    }
+  }
+  if (images === 0) return parts.map(part => part.text ?? '').join('')
+  return parts
+}
+
+/**
  * Convert durable Harness messages into OpenAI chat messages.
  * @param messages - the request messages.
  * @param system - the optional system prompt assembly.
+ * @param getAttachments - resolves the attachments service for image input.
  * @returns the OpenAI message array.
  */
-function toOpenAiMessages(messages, system) {
+async function toOpenAiMessages(messages, system, getAttachments) {
   const out = []
   if (typeof system === 'string' && system.length > 0) out.push({ role: 'system', content: system })
   for (const message of Array.isArray(messages) ? messages : []) {
@@ -1250,7 +1308,7 @@ function toOpenAiMessages(messages, system) {
       continue
     }
     if (role === 'user') {
-      out.push({ role: 'user', content: contentText(message.content) })
+      out.push({ role: 'user', content: await userContent(message.content, getAttachments) })
       continue
     }
     if (role === 'assistant') {
@@ -1311,7 +1369,7 @@ async function* sseLines(body) {
  * @param options - the Harness generate options.
  * @returns an async iterable of StreamChunk values.
  */
-async function* streamChat(getSettings, options) {
+async function* streamChat(getSettings, getAttachments, options) {
   const settings = await getSettings()
   if (settings.chatApiKey.length === 0) {
     yield { type: 'finish', reason: { kind: 'error', failure: { message: 'no chat API key configured', code: 'NO_CHAT_KEY' } } }
@@ -1320,7 +1378,7 @@ async function* streamChat(getSettings, options) {
   const endpoint = endpointFor(settings.chatBaseUrl, '/v1/chat/completions')
   const body = {
     model: options.model,
-    messages: toOpenAiMessages(options.messages, options.system),
+    messages: await toOpenAiMessages(options.messages, options.system, getAttachments),
     stream: true,
   }
   if (Array.isArray(options.tools) && options.tools.length > 0) {
@@ -1502,28 +1560,29 @@ async function runChatOnce(settings, request, signal) {
  * @param getSettings - resolves the current configuration per call.
  * @returns an object shaped like the Harness LlmAdapter.
  */
-function createChatAdapter(getSettings) {
+function createChatAdapter(getSettings, getAttachments) {
   const resolve = model => ({
     provider: CHAT_PROVIDER,
     id: model,
     name: model,
     context: { contextWindow: 128000 },
     defaultMaxTokens: 8192,
-    inputModalities: ['text'],
+    inputModalities: ['text', 'image'],
   })
   return {
     providerInfo: () => ({ id: CHAT_PROVIDER, name: 'GPT (plugin)' }),
     providerRetryPolicy: () => undefined,
     imageRequestPricing: () => undefined,
+    imageRequestTarget: (_provider, _model, image) => chatImageTarget(image),
     listModels: async () => {
       const settings = await getSettings()
       if (settings.chatApiKey.length === 0) return []
       const ids = await listChatModels(settings, AbortSignal.timeout(15000))
-      return ids.map(id => ({ provider: CHAT_PROVIDER, id, name: id, inputModalities: ['text'] }))
+      return ids.map(id => ({ provider: CHAT_PROVIDER, id, name: id, inputModalities: ['text', 'image'] }))
     },
     resolveModel: async (_provider, model) => resolve(model),
-    prepareCall: async (_provider, model) => ({ model: resolve(model), stream: options => streamChat(getSettings, options) }),
-    stream: options => streamChat(getSettings, options),
+    prepareCall: async (_provider, model) => ({ model: resolve(model), stream: options => streamChat(getSettings, getAttachments, options) }),
+    stream: options => streamChat(getSettings, getAttachments, options),
   }
 }
 
@@ -1735,7 +1794,7 @@ function activate(ctx, config) {
       }
       // The registration is disposed with this plugin's fiber. Without a chat key
       // the adapter advertises no models, so the picker stays exactly as before.
-      chatCtx.llm.registerAdapter([CHAT_PROVIDER], createChatAdapter(() => currentSettings(config)))
+      chatCtx.llm.registerAdapter([CHAT_PROVIDER], createChatAdapter(() => currentSettings(config), () => ctx.get('attachments')))
       CHAT_STATUS.registered = true
       CHAT_STATUS.error = undefined
     } catch (error) {
