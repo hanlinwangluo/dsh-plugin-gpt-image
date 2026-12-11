@@ -19,6 +19,7 @@
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { deflateSync } from 'node:zlib'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'gpt-image'
@@ -120,6 +121,7 @@ const IMAGE_TOOL_OUTPUT = {
     size: { type: 'string' },
     prompt: { type: 'string' },
     source: { type: 'string' },
+    region: { type: 'string' },
     images: { type: 'array', items: IMAGE_RESULT_SCHEMA },
   },
 }
@@ -380,6 +382,95 @@ function imageSize(data, mediaType) {
   return undefined
 }
 
+/** CRC table for the PNG chunks this plugin writes; zlib alone has no CRC32 helper. */
+const PNG_CRC_TABLE = (() => {
+  const table = new Int32Array(256)
+  for (let n = 0; n < 256; n += 1) {
+    let c = n
+    for (let k = 0; k < 8; k += 1) c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    table[n] = c
+  }
+  return table
+})()
+
+/**
+ * CRC32 over a buffer, as PNG chunk trailers require.
+ * @param buffer - the chunk type and data.
+ * @returns the unsigned CRC.
+ */
+function pngCrc32(buffer) {
+  let c = 0xffffffff
+  for (let index = 0; index < buffer.length; index += 1) {
+    c = PNG_CRC_TABLE[(c ^ buffer[index]) & 0xff] ^ (c >>> 8)
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+/**
+ * Wrap one chunk: length, type, data, CRC.
+ * @param type - the four-character chunk type.
+ * @param data - the chunk payload.
+ * @returns the encoded chunk.
+ */
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length, 0)
+  const typeBuffer = Buffer.from(type, 'ascii')
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(pngCrc32(Buffer.concat([typeBuffer, data])), 0)
+  return Buffer.concat([length, typeBuffer, data, crc])
+}
+
+/**
+ * Build the edit mask the images API expects: fully opaque white, with the
+ * editable rectangle made transparent.
+ * @param width - source image width in pixels.
+ * @param height - source image height in pixels.
+ * @param region - the rectangle to keep editable.
+ * @returns the encoded PNG bytes.
+ */
+function buildRegionMask(width, height, region) {
+  const stride = width * 4 + 1
+  const raw = Buffer.alloc(stride * height)
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * stride
+    raw[rowStart] = 0
+    for (let x = 0; x < width; x += 1) {
+      const offset = rowStart + 1 + x * 4
+      const inside = x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height
+      raw[offset] = 255
+      raw[offset + 1] = 255
+      raw[offset + 2] = 255
+      raw[offset + 3] = inside ? 0 : 255
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 6
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+/**
+ * Parse `x,y,width,height` into a rectangle.
+ * @param value - the tool argument.
+ * @returns the rectangle, or undefined when the string is not four integers.
+ */
+function parseRegion(value) {
+  if (typeof value !== 'string') return undefined
+  const parts = value.split(',').map(part => Number(part.trim()))
+  if (parts.length !== 4 || parts.some(part => !Number.isFinite(part) || part < 0)) return undefined
+  const [x, y, width, height] = parts
+  if (width <= 0 || height <= 0) return undefined
+  return { x: Math.floor(x), y: Math.floor(y), width: Math.floor(width), height: Math.floor(height) }
+}
+
 /**
  * Build a filesystem-safe slug out of a prompt.
  * @param prompt - the user prompt.
@@ -626,6 +717,19 @@ async function requestEdit(settings, request, signal) {
   if (request.quality !== 'auto') form.append('quality', request.quality)
   if (request.background !== 'auto') form.append('background', request.background)
   form.append('image', new Blob([new Uint8Array(bytes)], { type: mediaType }), basename(request.imagePath))
+  if (request.maskPath !== undefined) {
+    const maskBytes = await readFile(request.maskPath)
+    form.append('mask', new Blob([new Uint8Array(maskBytes)], { type: sniffMediaType(maskBytes) }), basename(request.maskPath))
+  } else if (request.region !== undefined) {
+    const dimensions = imageSize(bytes, mediaType)
+    if (dimensions === undefined) {
+      throw new Error('region needs a PNG source image; pass a mask file for other formats')
+    }
+    if (request.region.x + request.region.width > dimensions.width || request.region.y + request.region.height > dimensions.height) {
+      throw new Error(`region x=${request.region.x} y=${request.region.y} w=${request.region.width} h=${request.region.height} exceeds the ${dimensions.width}x${dimensions.height} source image`)
+    }
+    form.append('mask', new Blob([buildRegionMask(dimensions.width, dimensions.height, request.region)], { type: 'image/png' }), 'mask.png')
+  }
   let response
   try {
     response = await fetchWithRetry(endpoint, {
@@ -1075,6 +1179,8 @@ function activate(ctx, config) {
     description: 'Edit an existing image with the GPT image API (multipart POST /v1/images/edits) following a prompt that describes the change. Use it for "make this blue", style transfer, object replacement, or any image-to-image request where the user supplies a source picture. Writes the result into the workspace and returns its path. The returned image is final: present it instead of cropping or diffing it to check the result.',
     parameters: imageToolParameters({
       image: { type: 'string', description: 'Path to the source image (PNG/JPEG/WebP), absolute or relative to the session workspace.' },
+      region: { type: 'string', description: 'Optional editable rectangle as "x,y,width,height" in source pixels. The plugin builds the transparent mask itself, so everything outside stays untouched. Needs a PNG source.' },
+      mask: { type: 'string', description: 'Optional path to a PNG mask instead of region: transparent pixels mark the area the model may repaint.' },
     }),
     output: {
       schema: IMAGE_TOOL_OUTPUT,
@@ -1099,10 +1205,27 @@ function activate(ctx, config) {
       const call = resolveCall(args, settings)
       const cwd = resolveWorkingDirectory(ctx, exec)
       const imagePath = isAbsolute(rawImage) ? rawImage : resolve(cwd, rawImage)
+      const rawMask = typeof args?.mask === 'string' ? args.mask.trim() : ''
+      const maskPath = rawMask.length > 0 ? (isAbsolute(rawMask) ? rawMask : resolve(cwd, rawMask)) : undefined
+      const regionText = typeof args?.region === 'string' ? args.region.trim() : ''
+      const region = regionText.length > 0 ? parseRegion(regionText) : undefined
+      if (regionText.length > 0 && region === undefined) {
+        throw new Error('region must be "x,y,width,height" with non-negative integers')
+      }
+      if (maskPath !== undefined && region !== undefined) {
+        throw new Error('pass either region or mask, not both')
+      }
       const signal = withTimeout(exec.signal, settings.timeoutMs)
-      const items = await requestEdit(settings, { ...call, imagePath }, signal)
+      const items = await requestEdit(settings, { ...call, imagePath, maskPath, region }, signal)
       const images = await persistImages({ ctx, exec, items, prefixSource: `edit-${call.prompt}`, settings, signal })
-      return { model: call.model, size: call.size, prompt: call.prompt, source: imagePath, images }
+      return {
+        model: call.model,
+        size: call.size,
+        prompt: call.prompt,
+        source: imagePath,
+        ...(region === undefined ? {} : { region: regionText }),
+        images,
+      }
     },
   })
 
