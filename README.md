@@ -9,7 +9,7 @@
 默认中转 `https://ai.stjapi.com`，默认模型 `gpt-image-2.6-flare`。生成的图片写进工作区
 `gpt-images/`，当前模型支持图片输入时会一并附到对话里。
 
-- 包名：`dsh-plugin-gpt-image`　版本：`1.4.0`
+- 包名：`dsh-plugin-gpt-image`　版本：`1.5.1`
 - 适配：DSH `>=0.2.1-0 <0.3.0`（`engines.dsh`，不满足时安装会被明确拒绝）
 - 运行时零第三方依赖，只需要 Node 内置能力
 
@@ -54,6 +54,18 @@
 
 配置优先级：设置页/工具保存的值 → `cordis.patch.yml` 的 `config` → 环境变量
 `GPT_IMAGE_API_KEY` → 内置默认值。同一个操作也能让 Agent 用 `image_configure` 改。
+
+## 对话模型（可选）
+
+设置页的「对话模型」一栏填上 Base URL + API Key（+ 默认模型，如 `gpt-5.6-sol`）后，插件会
+向 Harness 注册一个名为 `gpt-image-chat` 的 provider，把它在该端点 `/v1/models` 里能看到的
+**文本模型**（自动排除 `gpt-image-*`）加入输入框右下角的模型下拉。选中它，对话就走这个
+OpenAI 兼容接口；不填或删掉密钥，provider 不广告任何模型，对话继续用 DeepSeek。
+
+- 适配器实现了 `listModels` / `resolveModel` / `prepareCall` / `stream`，把 OpenAI 的 SSE
+  增量转成 Harness 的 `StreamChunk`（文本、工具调用、usage、finish）
+- 只声明 `text` 输入模态：这个适配器不转发图片块
+- 额外提供 `gpt_chat` 工具，可在不切换对话模型的情况下单独问一句外部模型
 
 ## 使用
 

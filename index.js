@@ -49,6 +49,7 @@ export const ROUTES = {
   test: '/gpt-image-api/test',
   gallery: '/gpt-image-api/gallery',
   file: '/gpt-image-api/file',
+  chat: '/gpt-image-api/chat',
 }
 
 /** Largest accepted request body for the configuration route. */
@@ -77,6 +78,8 @@ const DEFAULTS = {
   background: 'auto',
   outputDir: 'gpt-images',
   timeoutMs: 240000,
+  chatBaseUrl: 'https://ai.stjapi.com',
+  chatModel: 'gpt-5.6-sol',
 }
 
 /** Output shape of one stored image attachment, mirroring the host's image value schema. */
@@ -130,7 +133,7 @@ const IMAGE_TOOL_OUTPUT = {
 const STATE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['baseUrl', 'model', 'size', 'quality', 'background', 'outputDir', 'hasApiKey'],
+  required: ['baseUrl', 'model', 'size', 'quality', 'background', 'outputDir', 'hasApiKey', 'chatBaseUrl', 'chatModel', 'hasChatApiKey'],
   properties: {
     baseUrl: { type: 'string' },
     model: { type: 'string' },
@@ -140,6 +143,10 @@ const STATE_SCHEMA = {
     outputDir: { type: 'string' },
     hasApiKey: { type: 'boolean' },
     apiKeyHint: { type: 'string' },
+    chatBaseUrl: { type: 'string' },
+    chatModel: { type: 'string' },
+    hasChatApiKey: { type: 'boolean' },
+    chatApiKeyHint: { type: 'string' },
     optionsFile: { type: 'string' },
   },
 }
@@ -199,6 +206,8 @@ function bundleDefaults(config) {
     responseFormat: text(config?.responseFormat) === 'url' ? 'url' : DEFAULTS.responseFormat,
     outputDir: text(config?.outputDir) ?? DEFAULTS.outputDir,
     timeoutMs: Number.isFinite(config?.timeoutMs) ? config.timeoutMs : DEFAULTS.timeoutMs,
+    chatBaseUrl: text(config?.chatBaseUrl) ?? DEFAULTS.chatBaseUrl,
+    chatModel: text(config?.chatModel) ?? DEFAULTS.chatModel,
   }
 }
 
@@ -224,6 +233,9 @@ async function currentSettings(config) {
     responseFormat: pick('responseFormat', ['b64', 'url']) ?? defaults.responseFormat,
     outputDir: pick('outputDir') ?? defaults.outputDir,
     timeoutMs: Number.isFinite(stored.timeoutMs) ? stored.timeoutMs : defaults.timeoutMs,
+    chatBaseUrl: pick('chatBaseUrl') ?? defaults.chatBaseUrl,
+    chatApiKey: typeof stored.chatApiKey === 'string' ? stored.chatApiKey.trim() : '',
+    chatModel: pick('chatModel') ?? defaults.chatModel,
   }
 }
 
@@ -242,6 +254,10 @@ function publicState(settings) {
     outputDir: settings.outputDir,
     hasApiKey: settings.apiKey.length > 0,
     apiKeyHint: settings.apiKey.length >= 4 ? `••••${settings.apiKey.slice(-4)}` : '',
+    chatBaseUrl: settings.chatBaseUrl,
+    chatModel: settings.chatModel,
+    hasChatApiKey: settings.chatApiKey.length > 0,
+    chatApiKeyHint: settings.chatApiKey.length >= 4 ? `••••${settings.chatApiKey.slice(-4)}` : '',
     optionsFile: optionsFile(),
   }
 }
@@ -323,6 +339,41 @@ async function configure(config, patch) {
       throw new Error('outputDir must be a relative path without ".." segments')
     }
     stored.outputDir = outputDir
+    changed = true
+  }
+
+  if (Object.hasOwn(patch, 'chatBaseUrl')) {
+    const chatBaseUrl = text(patch.chatBaseUrl)
+    if (chatBaseUrl === undefined) throw new Error('chatBaseUrl must be a non-empty http(s) URL')
+    let parsed
+    try {
+      parsed = new URL(chatBaseUrl)
+    } catch {
+      throw new Error(`chatBaseUrl is not a valid URL: ${chatBaseUrl}`)
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('chatBaseUrl must start with http:// or https://')
+    stored.chatBaseUrl = chatBaseUrl.replace(/\/+$/u, '')
+    changed = true
+  }
+
+  if (patch.clearChatApiKey === true) {
+    if (Object.hasOwn(stored, 'chatApiKey')) {
+      delete stored.chatApiKey
+      changed = true
+    }
+  } else if (Object.hasOwn(patch, 'chatApiKey')) {
+    const chatApiKey = typeof patch.chatApiKey === 'string' ? patch.chatApiKey.trim() : ''
+    if (chatApiKey.length === 0) throw new Error('chatApiKey must be a non-empty string; send clearChatApiKey to remove a saved key')
+    if (chatApiKey.length > 400) throw new Error('chatApiKey is longer than 400 characters')
+    stored.chatApiKey = chatApiKey
+    changed = true
+  }
+
+  if (Object.hasOwn(patch, 'chatModel')) {
+    const chatModel = text(patch.chatModel)
+    if (chatModel === undefined) throw new Error('chatModel must be a non-empty string')
+    if (chatModel.length > 200) throw new Error('chatModel is longer than 200 characters')
+    stored.chatModel = chatModel
     changed = true
   }
 
@@ -1030,6 +1081,40 @@ async function handleGalleryRoute(req, res, ctx, config) {
 }
 
 /**
+ * Report the chat-provider registration state and the models it advertises.
+ * @param req - the inbound request.
+ * @param res - the server response.
+ * @param config - the bundle row's raw configuration.
+ */
+async function handleChatRoute(req, res, config) {
+  try {
+    const settings = await currentSettings(config)
+    let models = []
+    let modelsError
+    if (settings.chatApiKey.length > 0) {
+      try {
+        models = await listChatModels(settings, AbortSignal.timeout(15000))
+      } catch (error) {
+        modelsError = error instanceof Error ? error.message : String(error)
+      }
+    }
+    sendJson(res, 200, {
+      provider: CHAT_PROVIDER,
+      serviceFound: CHAT_STATUS.serviceFound,
+      registered: CHAT_STATUS.registered,
+      ...(CHAT_STATUS.error === undefined ? {} : { registrationError: CHAT_STATUS.error }),
+      hasChatKey: settings.chatApiKey.length > 0,
+      chatBaseUrl: settings.chatBaseUrl,
+      chatModel: settings.chatModel,
+      models,
+      ...(modelsError === undefined ? {} : { modelsError }),
+    })
+  } catch (error) {
+    sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+/**
  * Serve one generated image by file name.
  * @param req - the inbound request.
  * @param res - the server response.
@@ -1122,6 +1207,316 @@ function resolveCall(args, settings) {
     throw new Error(`n must be an integer between 1 and ${MAX_IMAGES}`)
   }
   return { prompt, model, size, quality, background, n: requested }
+}
+
+/** Provider route this plugin registers so OpenAI-compatible chat models appear in the model picker. */
+const CHAT_PROVIDER = 'gpt-image-chat'
+
+/** Chat model used when the endpoint is configured but the profile names none. */
+const CHAT_DEFAULT_MODEL = 'gpt-5.6-sol'
+
+/**
+ * Join the text blocks of one message content value.
+ * @param content - a string or content-block array.
+ * @returns the concatenated text.
+ */
+function contentText(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.filter(block => block?.type === 'text').map(block => block.text ?? '').join('')
+}
+
+/**
+ * Convert durable Harness messages into OpenAI chat messages.
+ * @param messages - the request messages.
+ * @param system - the optional system prompt assembly.
+ * @returns the OpenAI message array.
+ */
+function toOpenAiMessages(messages, system) {
+  const out = []
+  if (typeof system === 'string' && system.length > 0) out.push({ role: 'system', content: system })
+  for (const message of Array.isArray(messages) ? messages : []) {
+    const role = message?.role
+    if (role === 'system' || role === 'developer') {
+      out.push({ role: 'system', content: contentText(message.content) })
+      continue
+    }
+    if (role === 'user') {
+      out.push({ role: 'user', content: contentText(message.content) })
+      continue
+    }
+    if (role === 'assistant') {
+      const calls = []
+      for (const block of Array.isArray(message.content) ? message.content : []) {
+        if (block?.type === 'tool-call') {
+          calls.push({ id: block.id, type: 'function', function: { name: block.name, arguments: block.arguments ?? '{}' } })
+        }
+      }
+      const text = contentText(message.content)
+      const entry = { role: 'assistant', content: text.length > 0 ? text : null }
+      if (calls.length > 0) entry.tool_calls = calls
+      out.push(entry)
+      continue
+    }
+    if (role === 'tool') {
+      out.push({ role: 'tool', tool_call_id: message.toolCallId, content: contentText(message.content) })
+    }
+  }
+  return out
+}
+
+/**
+ * Yield the server-sent lines of one streaming response.
+ * @param body - the response body stream.
+ * @returns an async iterable of lines.
+ */
+async function* sseLines(body) {
+  if (body === null || body === undefined) return
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let index = buffer.indexOf('\n')
+      while (index >= 0) {
+        yield buffer.slice(0, index).replace(/\r$/u, '')
+        buffer = buffer.slice(index + 1)
+        index = buffer.indexOf('\n')
+      }
+    }
+    if (buffer.trim().length > 0) yield buffer
+  } finally {
+    try {
+      reader.releaseLock()
+    } catch {
+      // The stream may already be closed.
+    }
+  }
+}
+
+/**
+ * Stream one OpenAI-compatible chat completion as Harness chunks.
+ * @param getSettings - resolves the current configuration per call.
+ * @param options - the Harness generate options.
+ * @returns an async iterable of StreamChunk values.
+ */
+async function* streamChat(getSettings, options) {
+  const settings = await getSettings()
+  if (settings.chatApiKey.length === 0) {
+    yield { type: 'finish', reason: { kind: 'error', failure: { message: 'no chat API key configured', code: 'NO_CHAT_KEY' } } }
+    return
+  }
+  const endpoint = endpointFor(settings.chatBaseUrl, '/v1/chat/completions')
+  const body = {
+    model: options.model,
+    messages: toOpenAiMessages(options.messages, options.system),
+    stream: true,
+  }
+  if (Array.isArray(options.tools) && options.tools.length > 0) {
+    body.tools = options.tools.map(tool => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+    }))
+  }
+  if (Number.isFinite(options.maxTokens)) body.max_tokens = options.maxTokens
+  if (Number.isFinite(options.temperature)) body.temperature = options.temperature
+  if (Array.isArray(options.stop) && options.stop.length > 0) body.stop = options.stop
+
+  let response
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${settings.chatApiKey}`,
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+      },
+      body: JSON.stringify(body),
+      signal: options.signal,
+    })
+  } catch (error) {
+    yield { type: 'finish', reason: { kind: 'error', failure: { message: error instanceof Error ? error.message : String(error), code: 'NETWORK' } } }
+    return
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '')
+    yield {
+      type: 'finish',
+      reason: { kind: 'error', failure: { message: detail.slice(0, 300) || response.statusText, code: `HTTP_${response.status}`, status: response.status } },
+    }
+    return
+  }
+
+  let textIndex = -1
+  let textValue = ''
+  let nextIndex = 0
+  const toolStates = new Map()
+  let finishReason = { kind: 'stop' }
+
+  try {
+    for await (const line of sseLines(response.body)) {
+      if (!line.startsWith('data:')) continue
+      const payload = line.slice(5).trim()
+      if (payload === '[DONE]') break
+      let event
+      try {
+        event = JSON.parse(payload)
+      } catch {
+        continue
+      }
+      if (event?.usage !== undefined && event.usage !== null) {
+        yield {
+          type: 'usage',
+          usage: {
+            inputTokens: Number(event.usage.prompt_tokens ?? 0),
+            outputTokens: Number(event.usage.completion_tokens ?? 0),
+            ...(event.usage.total_tokens === undefined ? {} : { totalTokens: Number(event.usage.total_tokens) }),
+          },
+        }
+      }
+      const choice = Array.isArray(event?.choices) ? event.choices[0] : undefined
+      if (choice === undefined) continue
+      const delta = choice.delta ?? {}
+      if (typeof delta.content === 'string' && delta.content.length > 0) {
+        if (textIndex < 0) {
+          textIndex = nextIndex
+          nextIndex += 1
+          yield { type: 'block-start', index: textIndex, blockType: 'text' }
+        }
+        textValue += delta.content
+        yield { type: 'text-delta', index: textIndex, text: delta.content }
+      }
+      if (Array.isArray(delta.tool_calls)) {
+        for (const call of delta.tool_calls) {
+          const key = typeof call.index === 'number' ? call.index : 0
+          let state = toolStates.get(key)
+          if (state === undefined) {
+            state = { index: nextIndex, id: call.id ?? `call_${key}_${Date.now()}`, name: call.function?.name ?? 'tool', args: '' }
+            nextIndex += 1
+            toolStates.set(key, state)
+            yield { type: 'block-start', index: state.index, blockType: 'tool-call' }
+          }
+          if (typeof call.id === 'string' && call.id.length > 0) state.id = call.id
+          if (typeof call.function?.name === 'string' && call.function.name.length > 0) state.name = call.function.name
+          const piece = typeof call.function?.arguments === 'string' ? call.function.arguments : ''
+          if (piece.length > 0) {
+            state.args += piece
+            yield {
+              type: 'tool-call-delta',
+              index: state.index,
+              id: state.id,
+              ...(typeof call.function?.name === 'string' && call.function.name.length > 0 ? { name: state.name } : {}),
+              argumentsDelta: piece,
+            }
+          }
+        }
+      }
+      if (choice.finish_reason === 'tool_calls') finishReason = { kind: 'tool-calls' }
+      else if (choice.finish_reason === 'length') finishReason = { kind: 'max-tokens' }
+      else if (choice.finish_reason === 'stop') finishReason = { kind: 'stop' }
+    }
+  } catch (error) {
+    yield { type: 'finish', reason: { kind: 'error', failure: { message: error instanceof Error ? error.message : String(error), code: 'STREAM' } } }
+    return
+  }
+
+  if (textIndex >= 0) yield { type: 'block-end', index: textIndex, block: { type: 'text', text: textValue } }
+  for (const state of [...toolStates.values()].sort((left, right) => left.index - right.index)) {
+    yield { type: 'block-end', index: state.index, block: { type: 'tool-call', id: state.id, name: state.name, arguments: state.args } }
+  }
+  yield { type: 'finish', reason: finishReason }
+}
+
+/**
+ * List the text models one endpoint advertises, hiding image routes.
+ * @param settings - effective settings.
+ * @param signal - cancellation signal.
+ * @returns the model ids.
+ */
+async function listChatModels(settings, signal) {
+  const endpoint = endpointFor(settings.chatBaseUrl, '/v1/models')
+  const response = await fetchWithRetry(endpoint, {
+    headers: { authorization: `Bearer ${settings.chatApiKey}`, accept: 'application/json' },
+  }, signal, 1)
+  const body = await response.json().catch(() => undefined)
+  const ids = Array.isArray(body?.data) ? body.data.map(row => row?.id) : []
+  return ids.filter(id => typeof id === 'string' && !id.startsWith('gpt-image-'))
+}
+
+/** Diagnostics for the chat-provider registration, readable from a settings route. */
+const CHAT_STATUS = {
+  serviceFound: false,
+  registered: false,
+  error: undefined,
+}
+
+/**
+ * Ask the configured chat model one question in a fresh context.
+ * @param settings - effective settings.
+ * @param request - model, prompt, and optional system text.
+ * @param signal - cancellation signal.
+ * @returns the assistant text.
+ */
+async function runChatOnce(settings, request, signal) {
+  if (settings.chatApiKey.length === 0) {
+    throw new Error('no chat API key configured: set one in Settings → GPT 生图')
+  }
+  const endpoint = endpointFor(settings.chatBaseUrl, '/v1/chat/completions')
+  const messages = []
+  if (typeof request.system === 'string' && request.system.trim().length > 0) {
+    messages.push({ role: 'system', content: request.system.trim() })
+  }
+  messages.push({ role: 'user', content: request.prompt })
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${settings.chatApiKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: request.model, messages, stream: false }),
+    signal,
+  })
+  const raw = await response.text()
+  if (!response.ok) throw new Error(`chat API ${response.status} ${response.statusText}: ${raw.slice(0, 300)}`)
+  let body
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    throw new Error('the chat API returned a non-JSON response')
+  }
+  const content = body?.choices?.[0]?.message?.content
+  if (typeof content !== 'string' || content.length === 0) throw new Error('the chat API returned no text content')
+  return content
+}
+
+/**
+ * The Harness adapter that makes this endpoint's chat models selectable.
+ * @param getSettings - resolves the current configuration per call.
+ * @returns an object shaped like the Harness LlmAdapter.
+ */
+function createChatAdapter(getSettings) {
+  const resolve = model => ({
+    provider: CHAT_PROVIDER,
+    id: model,
+    name: model,
+    context: { contextWindow: 128000 },
+    defaultMaxTokens: 8192,
+    inputModalities: ['text'],
+  })
+  return {
+    providerInfo: () => ({ id: CHAT_PROVIDER, name: 'GPT (plugin)' }),
+    providerRetryPolicy: () => undefined,
+    imageRequestPricing: () => undefined,
+    listModels: async () => {
+      const settings = await getSettings()
+      if (settings.chatApiKey.length === 0) return []
+      const ids = await listChatModels(settings, AbortSignal.timeout(15000))
+      return ids.map(id => ({ provider: CHAT_PROVIDER, id, name: id, inputModalities: ['text'] }))
+    },
+    resolveModel: async (_provider, model) => resolve(model),
+    prepareCall: async (_provider, model) => ({ model: resolve(model), stream: options => streamChat(getSettings, options) }),
+    stream: options => streamChat(getSettings, options),
+  }
 }
 
 /**
@@ -1244,13 +1639,17 @@ function activate(ctx, config) {
         background: { type: 'string', enum: [...BACKGROUNDS], description: 'Default background handling.' },
         outputDir: { type: 'string', description: 'Workspace-relative directory for generated files, for example gpt-images.' },
         clearApiKey: { type: 'boolean', description: 'Set true to delete the stored API key.' },
+        chatBaseUrl: { type: 'string', description: 'Base URL of the OpenAI-compatible chat endpoint, usually the same host as the image API.' },
+        chatApiKey: { type: 'string', description: 'API key for chat completions. Saved separately from the image key; never echo it back in full.' },
+        chatModel: { type: 'string', description: 'Default chat model id, for example gpt-5.6-sol.' },
+        clearChatApiKey: { type: 'boolean', description: 'Set true to delete the stored chat API key.' },
       },
     },
     output: {
       schema: STATE_SCHEMA,
       render: (_args, value) => [{
         type: 'text',
-        text: `Image configuration: baseUrl ${value.baseUrl}, model ${value.model}, size ${value.size}, quality ${value.quality}, background ${value.background}, outputDir ${value.outputDir}, API key ${value.hasApiKey ? `saved (${value.apiKeyHint})` : 'not set'}.`,
+        text: `Image configuration: baseUrl ${value.baseUrl}, model ${value.model}, size ${value.size}, quality ${value.quality}, background ${value.background}, outputDir ${value.outputDir}, image key ${value.hasApiKey ? `saved (${value.apiKeyHint})` : 'not set'}; chat endpoint ${value.chatBaseUrl}, chat model ${value.chatModel}, chat key ${value.hasChatApiKey ? `saved (${value.chatApiKeyHint})` : 'not set'}.`,
       }],
     },
     isConcurrencySafe: () => true,
@@ -1261,6 +1660,61 @@ function activate(ctx, config) {
     async execute(args) {
       return configure(config, args ?? {})
     },
+  })
+
+  ctx.tools.register({
+    name: 'gpt_chat',
+    description: 'Ask the configured OpenAI-compatible chat model (for example gpt-5.6-sol) one question in a fresh context and return its text. Use it when the user asks for a second opinion from the GPT model, or to verify that the chat endpoint and key work. This does not change the conversation model.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        prompt: { type: 'string', description: 'The question or instruction for the external model.' },
+        system: { type: 'string', description: 'Optional system instruction for that one call.' },
+        model: { type: 'string', description: 'Chat model id; defaults to the configured chat model.' },
+      },
+      required: ['prompt'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['model', 'text'],
+        properties: { model: { type: 'string' }, text: { type: 'string' } },
+      },
+      render: (_args, value) => [{ type: 'text', text: value.text }],
+    },
+    isConcurrencySafe: () => true,
+    presentCall(args) {
+      const prompt = typeof args?.prompt === 'string' ? args.prompt : ''
+      const short = prompt.length > 60 ? `${prompt.slice(0, 60)}…` : prompt
+      return { card: 'generic', title: `Ask ${typeof args?.model === 'string' ? args.model : 'the chat model'}: ${short}`, kind: 'other', rawInput: args }
+    },
+    async execute(args, exec) {
+      const prompt = typeof args?.prompt === 'string' ? args.prompt.trim() : ''
+      if (prompt.length === 0) throw new Error('prompt must be a non-empty string')
+      const settings = await currentSettings(config)
+      const model = (typeof args?.model === 'string' ? args.model.trim() : '') || settings.chatModel
+      const signal = withTimeout(exec.signal, settings.timeoutMs)
+      const text = await runChatOnce(settings, { prompt, system: args?.system, model }, signal)
+      return { model, text }
+    },
+  })
+
+  ctx.inject(['llm'], chatCtx => {
+    CHAT_STATUS.serviceFound = true
+    try {
+      // The registration is disposed with this plugin's fiber. Without a chat key
+      // the adapter advertises no models, so the picker stays exactly as before.
+      chatCtx.llm.registerAdapter([CHAT_PROVIDER], createChatAdapter(() => currentSettings(config)))
+      CHAT_STATUS.registered = true
+      CHAT_STATUS.error = undefined
+    } catch (error) {
+      CHAT_STATUS.error = error instanceof Error ? error.message : String(error)
+      try {
+        console.error('[gpt-image] chat provider registration failed:', error)
+      } catch {}
+    }
   })
 
   const systemPrompt = ctx.get('systemPrompt')
@@ -1276,5 +1730,6 @@ function activate(ctx, config) {
     register(ROUTES.test, (req, res) => handleTestRoute(req, res, config))
     register(ROUTES.gallery, (req, res) => handleGalleryRoute(req, res, ctx, config))
     register(ROUTES.file, (req, res) => handleFileRoute(req, res, ctx, config))
+    register(ROUTES.chat, (req, res) => handleChatRoute(req, res, config))
   }
 }
