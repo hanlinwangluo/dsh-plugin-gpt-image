@@ -406,14 +406,18 @@ function renderModes() {
 
 // ---------------- 插件 ----------------
 const PLUGINS = [
-  { key: '创建图像', icon: '🖼', skill: 'image' },
-  { key: '深度研究', icon: '🔭', skill: 'research' },
-  { key: '学习', icon: '📖', skill: 'study' },
-  { key: '财务', icon: '💹', skill: 'finance' },
+  { key: '创建图像', icon: '🖼', skill: 'image', note: '文生图 / 图生图' },
+  { key: '风格化绘图', icon: '🖌', skill: 'style', note: '卡通 / 油画风格重绘' },
+  { key: '文字识别', icon: '🔤', skill: 'ocr', note: '读图取字并翻译' },
+  { key: '深度研究', icon: '🔭', skill: 'research', note: '' },
+  { key: '学习', icon: '📖', skill: 'study', note: '' },
+  { key: '财务', icon: '💹', skill: 'finance', note: '' },
 ]
 
 const SKILLS = {
-  image: { label: '🎨 绘图模式', hint: '', exclusive: true },
+  image: { label: '🖼 文生图 / 图生图', hint: '', exclusive: true, oneShot: true },
+  style: { label: '🖌 风格化绘图', hint: '请把这张图片重绘成我在消息里说的风格（没说就是卡通风格），保留主体和构图。', exclusive: true, oneShot: true, needsImage: true },
+  ocr: { label: '🔤 文字识别 / 翻译', hint: '请识别图片中的全部文字并原样列出；如果原文不是中文，请再给出中文翻译。', oneShot: true, needsImage: true },
   research: { label: '🔭 深度研究', hint: '请深入研究：多角度分析，给出依据与结论。' },
   study: { label: '📖 学习', hint: '请循序渐进讲解：先给结论，再分步解释，最后给练习题。' },
   finance: { label: '💹 财务', hint: '请从财务角度分析：收入、成本、现金流、风险。' },
@@ -426,6 +430,9 @@ delete state.forceImage
 function toggleSkill(key) {
   const meta = SKILLS[key]
   if (!meta) return
+  if (meta.needsImage && !attachments.some(item => item.kind === 'image') && !state.skills.includes(key)) {
+    alert('这个技能需要一张图片：先点「＋ → 照片 / 相机」加图，再发送。')
+  }
   if (state.skills.includes(key)) {
     state.skills = state.skills.filter(item => item !== key)
   } else if (meta.exclusive) {
@@ -457,6 +464,15 @@ function renderPlugins(query = '') {
     label.textContent = item.key
     const tag = document.createElement('small')
     tag.textContent = state.skills.includes(item.skill) ? '已启用' : '插件'
+    if (item.note) {
+      const note = document.createElement('small')
+      note.textContent = item.note
+      note.style.marginLeft = '0'
+      label.append(note)
+      label.style.display = 'flex'
+      label.style.flexDirection = 'column'
+      label.style.gap = '2px'
+    }
     row.append(icon, label, tag)
     box.append(row)
   }
@@ -563,9 +579,15 @@ async function send() {
   save(); renderSessions()
 
   const skills = state.skills.slice()
+  const needsImage = skills.some(key => SKILLS[key]?.needsImage)
+  if (needsImage && !images.length) {
+    bubble('这个技能需要一张图片：点「＋」加图后再发送。', 'bot err')
+    return
+  }
   const hints = skills.map(key => SKILLS[key]?.hint).filter(Boolean).join('\n')
-  const genIntent = skills.includes('image') || wantsImage(text || '')
-  if (skills.includes('image')) { state.skills = skills.filter(key => key !== 'image'); save(); renderModes() }
+  const genIntent = skills.includes('image') || skills.includes('style') || wantsImage(text || '')
+  const oneShot = skills.filter(key => SKILLS[key]?.oneShot)
+  if (oneShot.length) { state.skills = skills.filter(key => !oneShot.includes(key)); save(); renderModes() }
 
   if (genIntent) return generateImage(session, text || files[0] || '按附件内容生成图片', images)
 
