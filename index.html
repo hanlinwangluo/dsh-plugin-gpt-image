@@ -44,14 +44,21 @@
   .msg img { max-width:100%; border-radius:10px; margin-top:8px; display:block; }
   .muted { color:var(--muted); font-size:12px; }
   .err { color:#ff8a8a; border:1px solid #5a2a2a; background:#28161a; }
-  #composer { border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
-  #chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
-  .chip { display:flex; gap:6px; align-items:center; background:var(--chip); border:1px solid var(--line); border-radius:10px; padding:4px 8px; font-size:12px; max-width:100%; }
-  .chip img { width:34px; height:34px; object-fit:cover; border-radius:6px; }
+  #composer { padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .card { border:1px solid var(--line); background:var(--card); border-radius:18px; padding:10px 10px 8px; box-shadow:0 2px 14px #00000014; }
+  #chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+  #chips:empty { display:none; }
+  .chip { display:flex; gap:6px; align-items:center; background:var(--chip); border:1px solid var(--line); border-radius:12px; padding:5px 8px; font-size:12px; max-width:100%; }
+  .chip img { width:38px; height:38px; object-fit:cover; border-radius:8px; }
   .chip button { border:none; background:transparent; padding:0 2px; cursor:pointer; color:var(--muted); }
-  .row { display:flex; gap:8px; align-items:flex-end; }
-  textarea { flex:1; resize:none; height:54px; }
+  #prompt { width:100%; border:none; background:transparent; resize:none; height:58px; padding:6px 4px; outline:none; }
+  .cardbar { display:flex; gap:8px; align-items:center; }
+  .cardbar .spacer { flex:1; }
+  button.round { width:34px; height:34px; border-radius:50%; padding:0; display:grid; place-items:center; font-size:18px; line-height:1; }
+  button.circle { width:36px; height:36px; border-radius:50%; padding:0; display:grid; place-items:center; font-size:17px; background:var(--accent); border-color:var(--accent); color:#fff; }
+  select.pill { border-radius:999px; padding:6px 10px; font-size:13px; max-width:44vw; }
   .bar { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
+  .row { display:flex; gap:8px; align-items:flex-end; }
   dialog { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:14px; padding:16px; width:min(92vw,440px); }
   dialog::backdrop { background:#000a; }
   dialog label { display:block; margin:10px 0 4px; font-size:13px; color:var(--muted); }
@@ -77,21 +84,24 @@
     <div class="title" id="title">新会话</div>
     <span class="spacer"></span>
     <button id="theme" class="ghost" title="切换主题">🌗</button>
-    <select id="model" title="对话模型" style="max-width:42vw"></select>
-    <select id="effort" title="推理强度">
-      <option value="">推理：默认</option>
-      <option value="low">推理：低</option>
-      <option value="medium">推理：中</option>
-      <option value="high">推理：高</option>
-    </select>
   </div>
   <main id="log"></main>
   <div id="composer">
-    <div id="chips"></div>
-    <div class="row">
-      <button id="pick" title="添加图片或文件">＋</button>
+    <div class="card">
+      <div id="chips"></div>
       <textarea id="prompt" placeholder="说点什么；说「画一张横版海报」会直接出图"></textarea>
-      <button class="primary" id="send">发送</button>
+      <div class="cardbar">
+        <button id="pick" class="round" title="添加图片或文件">＋</button>
+        <select id="effort" class="pill" title="推理强度">
+          <option value="">推理 默认</option>
+          <option value="low">推理 低</option>
+          <option value="medium">推理 中</option>
+          <option value="high">推理 高</option>
+        </select>
+        <span class="spacer"></span>
+        <select id="model" class="pill" title="对话模型"></select>
+        <button id="send" class="circle" title="发送">↑</button>
+      </div>
     </div>
   </div>
 </section>
