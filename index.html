@@ -12,20 +12,24 @@
 <link rel="apple-touch-icon" href="icon.png">
 <title>GPT 中转 · 对话与生图</title>
 <style>
-  :root { color-scheme: dark; --bg:#0f1115; --card:#171a21; --line:#262b36; --text:#e7e9ee; --muted:#98a0b3; --accent:#4d7cff; }
+  :root { color-scheme: dark; --bg:#0f1115; --card:#171a21; --line:#262b36; --text:#e7e9ee; --muted:#98a0b3; --accent:#4d7cff; --drawer:#12151c; --hover:#1b202a; --chip:#1b202a; --user:#2b3a63; --userText:#eef2ff; }
+  html[data-theme="light"] { color-scheme: light; --bg:#f6f7f9; --card:#ffffff; --line:#e2e5ec; --text:#151821; --muted:#5f6776; --accent:#2f6bff; --drawer:#ffffff; --hover:#eef1f6; --chip:#eef1f6; --user:#dbe6ff; --userText:#12203d; }
+  @media (prefers-color-scheme: light) {
+    html[data-theme="auto"] { color-scheme: light; --bg:#f6f7f9; --card:#ffffff; --line:#e2e5ec; --text:#151821; --muted:#5f6776; --accent:#2f6bff; --drawer:#ffffff; --hover:#eef1f6; --chip:#eef1f6; --user:#dbe6ff; --userText:#12203d; }
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; }
   body { margin:0; font: 15px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif; background:var(--bg); color:var(--text); display:flex; height:100dvh; overflow:hidden; }
   button, select, input, textarea { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
   button.ghost { background:transparent; border-color:transparent; }
-  #drawer { width:258px; flex:0 0 auto; border-right:1px solid var(--line); background:#12151c; display:flex; flex-direction:column; transition:margin-left .2s ease; }
+  #drawer { width:258px; flex:0 0 auto; border-right:1px solid var(--line); background:var(--drawer); display:flex; flex-direction:column; transition:margin-left .2s ease; }
   #drawer.hide { margin-left:-258px; }
   #drawer header { display:flex; gap:8px; align-items:center; padding:10px; border-bottom:1px solid var(--line); }
   #sessions { flex:1; overflow:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
   .session { display:flex; gap:6px; align-items:center; padding:9px 10px; border-radius:10px; cursor:pointer; font-size:14px; }
-  .session:hover { background:#1b202a; }
-  .session.on { background:#22304f; }
+  .session:hover { background:var(--hover); }
+  .session.on { background:var(--hover); color:var(--text); font-weight:600; }
   .session span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .session b { font-weight:400; color:var(--muted); }
   #drawer footer { padding:10px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
@@ -35,14 +39,14 @@
   #topbar .spacer { flex:1; }
   #log { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
   .msg { white-space:pre-wrap; word-break:break-word; padding:10px 12px; border-radius:12px; max-width:88%; }
-  .user { align-self:flex-end; background:#2b3a63; }
+  .user { align-self:flex-end; background:var(--user); color:var(--userText); }
   .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); }
   .msg img { max-width:100%; border-radius:10px; margin-top:8px; display:block; }
   .muted { color:var(--muted); font-size:12px; }
   .err { color:#ff8a8a; border:1px solid #5a2a2a; background:#28161a; }
   #composer { border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
   #chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
-  .chip { display:flex; gap:6px; align-items:center; background:#1b202a; border:1px solid var(--line); border-radius:10px; padding:4px 8px; font-size:12px; max-width:100%; }
+  .chip { display:flex; gap:6px; align-items:center; background:var(--chip); border:1px solid var(--line); border-radius:10px; padding:4px 8px; font-size:12px; max-width:100%; }
   .chip img { width:34px; height:34px; object-fit:cover; border-radius:6px; }
   .chip button { border:none; background:transparent; padding:0 2px; cursor:pointer; color:var(--muted); }
   .row { display:flex; gap:8px; align-items:flex-end; }
@@ -72,6 +76,7 @@
     <button id="toggle" class="ghost">☰</button>
     <div class="title" id="title">新会话</div>
     <span class="spacer"></span>
+    <button id="theme" class="ghost" title="切换主题">🌗</button>
     <select id="model" title="对话模型" style="max-width:42vw"></select>
     <select id="effort" title="推理强度">
       <option value="">推理：默认</option>
@@ -509,6 +514,28 @@ $('test').onclick = async () => {
   await probe('生图密钥', '/v1/models', { method: 'GET' }, imageKey)
   alert(lines.join('\n\n'))
 }
+
+// ---------------- 主题 ----------------
+const THEMES = ['auto', 'light', 'dark']
+const THEME_LABEL = { auto: '跟随系统（点击切换白天/夜间）', light: '白天（点击切换夜间）', dark: '夜间（点击切换跟随系统）' }
+state.theme = THEMES.includes(state.theme) ? state.theme : 'auto'
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme
+  const light = state.theme === 'light' || (state.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches)
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', light ? '#f6f7f9' : '#0f1115')
+  $('theme').textContent = state.theme === 'auto' ? '🌗' : state.theme === 'light' ? '☀️' : '🌙'
+  $('theme').title = THEME_LABEL[state.theme]
+}
+
+$('theme').onclick = () => {
+  state.theme = THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length]
+  save()
+  applyTheme()
+}
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme)
+applyTheme()
 
 fillModels()
 $('effort').value = state.effort || ''
