@@ -72,6 +72,11 @@
   .mention small { margin-left:auto; color:var(--muted); font-size:12px; }
   .sheetGroup { font-size:12px; color:var(--muted); padding:10px 10px 4px; }
   .sheet button small { margin-left:auto; color:var(--muted); font-size:12px; }
+  .searchBox { padding:4px 6px 8px; }
+  .searchBox input { width:100%; border-radius:12px; }
+  #pluginList button { display:flex; gap:12px; align-items:center; width:100%; border:none; background:transparent; padding:12px 10px; font-size:15px; text-align:left; border-radius:12px; }
+  #pluginList button:hover { background:var(--hover); }
+  #pluginList small { margin-left:auto; color:var(--muted); font-size:12px; }
   .row { display:flex; gap:8px; align-items:flex-end; }
   dialog { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:14px; padding:16px; width:min(92vw,440px); }
   dialog::backdrop { background:#000a; }
@@ -120,17 +125,16 @@
     </div>
   </div>
   <div id="sheet" class="sheet hide">
-    <div class="sheetGroup">附件</div>
     <button data-act="camera">📷 相机</button>
     <button data-act="photo">🖼 照片</button>
     <button data-act="file">📎 文件</button>
+    <button data-act="plugins">🧩 插件 <small>›</small></button>
+    <button data-act="think">🧠 深入思考</button>
+  </div>
+  <div id="pluginSheet" class="sheet hide">
     <div class="sheetGroup">插件</div>
-    <button data-act="draw">🎨 创建图像 <small>绘图模式</small></button>
-    <button data-act="edit">🖌 绘图 / 改图 <small>先加一张图</small></button>
-    <button data-act="think">🧠 深入思考 <small>高推理</small></button>
-    <button data-act="summary">📝 总结这个对话</button>
-    <button data-act="translate">🌐 翻译成英文</button>
-    <button data-act="search">🔍 联网搜索 <small>暂不支持</small></button>
+    <div class="searchBox"><input id="pluginSearch" placeholder="输入以搜索插件和文件"></div>
+    <div id="pluginList"></div>
   </div>
   <div id="mention" class="mention hide"></div>
 </section>
@@ -347,24 +351,10 @@ $('sheet').onclick = event => {
   if (action === 'camera') $('camera').click()
   if (action === 'photo' || action === 'file') $('file').click()
   if (action === 'think') { state.think = !state.think; save(); renderModes() }
-  if (action === 'draw') { state.forceImage = true; save(); renderModes(); $('prompt').focus() }
-  if (action === 'edit') {
-    if (!attachments.some(a => a.kind === 'image')) {
-      alert('先点「照片」加一张要改的图，再回来说要改成什么样')
-    } else {
-      state.forceImage = true; save(); renderModes(); $('prompt').focus()
-    }
-  }
-  if (action === 'summary') {
-    $('prompt').value = '请总结上面这段对话的要点，用简洁的条目列出'
-    $('prompt').focus()
-  }
-  if (action === 'translate') {
-    $('prompt').value = '把我最后一条消息翻译成英文，只给出译文'
-    $('prompt').focus()
-  }
-  if (action === 'search') {
-    alert('联网搜索需要搜索服务接口，你的中转只提供对话和生图，所以这条不能用。\n\n替代做法：把网页内容复制过来，或截图发给我看图。')
+  if (action === 'plugins') {
+    renderPlugins()
+    $('pluginSearch').value = ''
+    $('pluginSheet').classList.remove('hide')
   }
 }
 $('camera').onchange = async () => {
@@ -401,13 +391,64 @@ function renderModes() {
   if (state.think) add('🧠 深入思考', () => { state.think = false })
 }
 
-// ---------------- @ 功能菜单 ----------------
+// ---------------- 插件 ----------------
+const PLUGINS = [
+  { key: '创建图像', icon: '🖼', run: () => { state.forceImage = true } },
+  { key: '绘图', icon: '🖌', run: () => { state.forceImage = true } },
+  { key: '深度研究', icon: '🔭', run: () => {
+      state.think = true
+      $('prompt').value = '请对下面这个问题做深入研究：多角度分析、给出依据与结论。\n\n'
+    } },
+  { key: '搜索', icon: '🌐', run: () => {
+      alert('搜索需要联网检索服务，你的中转只提供对话/生图接口，这条只能提示。\n\n替代：把网页内容粘贴进来，或截图给我看图。')
+    } },
+  { key: '学习', icon: '📖', run: () => {
+      $('prompt').value = '请用循序渐进的方式给我讲解，先给结论，再分步解释，最后给练习题：\n\n'
+    } },
+  { key: '财务', icon: '💹', run: () => {
+      $('prompt').value = '请从财务角度分析（收入、成本、现金流、风险）：\n\n'
+    } },
+]
+
+function renderPlugins(query = '') {
+  const box = $('pluginList')
+  const list = PLUGINS.filter(item => !query || item.key.includes(query))
+  box.innerHTML = ''
+  if (!list.length) {
+    const empty = document.createElement('div')
+    empty.className = 'sheetGroup'
+    empty.textContent = '没有匹配的插件'
+    box.append(empty)
+    return
+  }
+  for (const item of list) {
+    const row = document.createElement('button')
+    row.dataset.plugin = item.key
+    const icon = document.createElement('span')
+    icon.textContent = item.icon
+    const label = document.createElement('span')
+    label.textContent = item.key
+    const tag = document.createElement('small')
+    tag.textContent = '插件'
+    row.append(icon, label, tag)
+    box.append(row)
+  }
+}
+
+$('pluginSearch').addEventListener('input', () => renderPlugins($('pluginSearch').value.trim()))
+$('pluginList').addEventListener('click', event => {
+  const key = event.target.closest('button')?.dataset.plugin
+  if (!key) return
+  const item = PLUGINS.find(plugin => plugin.key === key)
+  $('pluginSheet').classList.add('hide')
+  if (!item) return
+  item.run()
+  save(); renderModes(); $('prompt').focus()
+})
 const MENTIONS = [
-  { key: '创建图像', icon: '🎨', hint: '绘图', run: () => { state.forceImage = true } },
-  { key: '绘制', icon: '🖌', hint: '绘图', run: () => { state.forceImage = true } },
-  { key: '深入思考', icon: '🧠', hint: '高推理', run: () => { state.think = true } },
-  { key: '新会话', icon: '＋', hint: '操作', run: () => $('newChat').click() },
-  { key: '清空当前会话', icon: '🗑', hint: '操作', run: () => {
+  ...PLUGINS.map(plugin => ({ key: plugin.key, icon: plugin.icon, hint: '插件', run: plugin.run })),
+  { key: '新会话', icon: '＋', hint: '', run: () => $('newChat').click() },
+  { key: '清空当前会话', icon: '🗑', hint: '', run: () => {
       const session = current(); session.messages = []; session.title = '新会话'; save(); renderSessions(); render()
     } }
 ]
