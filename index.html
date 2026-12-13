@@ -94,6 +94,7 @@
   <div id="sessions"></div>
   <footer>
     <button id="cfg">设置</button>
+    <button id="account">账号 / 云端</button>
     <div class="muted" id="usage"></div>
   </footer>
 </aside>
@@ -139,6 +140,32 @@
   </div>
   <div id="mention" class="mention hide"></div>
 </section>
+<dialog id="loginDialog">
+  <h3 style="margin:0 0 4px">登录云端</h3>
+  <div class="muted" style="margin-bottom:6px">会话和设置会同步到你的服务，密钥只留本机</div>
+  <label>邮箱</label>
+  <input id="loginEmail" type="email" placeholder="you@example.com">
+  <label>密码（至少 6 位）</label>
+  <input id="loginPassword" type="password" placeholder="••••••">
+  <div class="bar" style="margin-top:14px">
+    <button class="primary" id="doLogin">登录</button>
+    <button id="doRegister">注册</button>
+    <span style="flex:1"></span>
+    <button id="loginLater">以后再说</button>
+  </div>
+</dialog>
+
+<dialog id="accountDialog">
+  <h3 style="margin:0 0 6px">账号</h3>
+  <div id="accountBody" class="muted"></div>
+  <div class="bar" style="margin-top:14px">
+    <button id="newWorkspace">新建工作区</button>
+    <span style="flex:1"></span>
+    <button id="logout">退出登录</button>
+    <button id="closeAccount" class="primary">关闭</button>
+  </div>
+</dialog>
+
 <input id="file" type="file" multiple hidden>
 <input id="camera" type="file" accept="image/*" capture="environment" hidden>
 
@@ -187,7 +214,10 @@ if (!state.currentId || !state.sessions.some(s => s.id === state.currentId)) sta
 let attachments = []
 const $ = id => document.getElementById(id)
 const log = $('log')
-const save = () => localStorage.setItem(LS, JSON.stringify(state))
+const save = () => {
+  localStorage.setItem(LS, JSON.stringify(state))
+  try { globalThis.__cloudTouch?.() } catch {}
+}
 const current = () => state.sessions.find(s => s.id === state.currentId)
 
 function bubble(text, cls) {
@@ -780,6 +810,188 @@ $('effort').value = state.effort || ''
 if (window.innerWidth <= 720) $('drawer').classList.add('hide')
 renderSessions(); render(); updateUsage()
 if (state.chatKey || state.imageKey) loadModels()
+// ---------------- 云端账号与同步 ----------------
+const CLOUD = { token: localStorage.getItem('gpt-cloud-token') || '', workspaces: [], active: '', timer: 0 }
+
+async function cloudApi(path, { method = 'GET', body } = {}) {
+  const response = await fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(CLOUD.token ? { authorization: 'Bearer ' + CLOUD.token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch {}
+  if (!response.ok) throw new Error(json?.error || ('HTTP ' + response.status))
+  return json
+}
+
+function cloudEnabled() {
+  return location.port === '8787' || location.search.includes('cloud=1')
+}
+
+function cloudPayload() {
+  return {
+    workspace: CLOUD.active,
+    sessions: state.sessions.map(session => ({ ...session })),
+    settings: {
+      base: state.base,
+      chatModel: state.chatModel,
+      imgModel: state.imgModel,
+      effort: state.effort,
+      theme: state.theme,
+      skills: state.skills,
+      think: state.think,
+    },
+  }
+}
+
+async function cloudPush() {
+  if (!CLOUD.token || !CLOUD.active) return
+  try { await cloudApi('/api/sync', { method: 'PUT', body: cloudPayload() }) } catch {}
+}
+
+function cloudSchedulePush() {
+  if (!CLOUD.token || !CLOUD.active) return
+  clearTimeout(CLOUD.timer)
+  CLOUD.timer = setTimeout(cloudPush, 1200)
+}
+
+async function cloudPull() {
+  if (!CLOUD.token || !CLOUD.active) return
+  try {
+    const data = await cloudApi('/api/sync?workspace=' + encodeURIComponent(CLOUD.active))
+    if (Array.isArray(data.sessions) && data.sessions.length) {
+      const merged = new Map(state.sessions.map(session => [session.id, session]))
+      for (const remote of data.sessions) {
+        const local = merged.get(remote.id)
+        if (!local || (remote.updated ?? 0) > (local.updated ?? 0)) merged.set(remote.id, remote.data)
+      }
+      state.sessions = [...merged.values()]
+      if (!state.sessions.some(s => s.id === state.currentId)) state.currentId = state.sessions[0]?.id
+      save(); renderSessions(); render()
+    }
+    if (data.settings) {
+      Object.assign(state, {
+        base: data.settings.base ?? state.base,
+        chatModel: data.settings.chatModel ?? state.chatModel,
+        imgModel: data.settings.imgModel ?? state.imgModel,
+        effort: data.settings.effort ?? state.effort,
+        theme: data.settings.theme ?? state.theme,
+        skills: Array.isArray(data.settings.skills) ? data.settings.skills : state.skills,
+        think: Boolean(data.settings.think),
+      })
+      save(); applyTheme(); fillModels(); renderModes()
+    }
+  } catch {}
+}
+
+async function cloudRefreshMe() {
+  const me = await cloudApi('/api/me')
+  CLOUD.workspaces = me.workspaces ?? []
+  CLOUD.active = localStorage.getItem('gpt-cloud-ws') || CLOUD.workspaces[0]?.id || ''
+  if (!CLOUD.workspaces.some(ws => ws.id === CLOUD.active)) CLOUD.active = CLOUD.workspaces[0]?.id ?? ''
+  localStorage.setItem('gpt-cloud-ws', CLOUD.active)
+  $('usage').dataset.cloud = me.email
+  return me
+}
+
+function renderAccount(me) {
+  const body = $('accountBody')
+  body.innerHTML = ''
+  const info = document.createElement('div')
+  info.textContent = '已登录：' + (me?.email ?? '')
+  body.append(info)
+  for (const workspace of CLOUD.workspaces) {
+    const row = document.createElement('div')
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap'
+    const name = document.createElement('span')
+    name.textContent = (workspace.id === CLOUD.active ? '● ' : '○ ') + workspace.name
+    name.style.cursor = 'pointer'
+    name.onclick = async () => {
+      CLOUD.active = workspace.id
+      localStorage.setItem('gpt-cloud-ws', workspace.id)
+      await cloudPull()
+      renderAccount(me)
+    }
+    const key = document.createElement('code')
+    key.textContent = workspace.api_key
+    key.style.fontSize = '11px'
+    key.style.opacity = '0.75'
+    key.style.cursor = 'pointer'
+    key.title = '点击复制'
+    key.onclick = () => { navigator.clipboard?.writeText(workspace.api_key); key.textContent = '已复制' }
+    row.append(name, key)
+    body.append(row)
+  }
+  const hint = document.createElement('div')
+  hint.style.marginTop = '10px'
+  hint.textContent = '每个工作区有独立的 API 密钥与会话记录；调用方式：POST /api/v1/chat（请求头 x-api-key）。'
+  body.append(hint)
+}
+
+async function cloudStart() {
+  if (!cloudEnabled()) return
+  if (!CLOUD.token) { $('loginDialog').showModal(); return }
+  try {
+    const me = await cloudRefreshMe()
+    await cloudPull()
+    renderAccount(me)
+  } catch {
+    CLOUD.token = ''
+    localStorage.removeItem('gpt-cloud-token')
+    $('loginDialog').showModal()
+  }
+}
+
+$('doLogin').onclick = async () => {
+  try {
+    const result = await cloudApi('/api/login', { method: 'POST', body: { email: $('loginEmail').value.trim(), password: $('loginPassword').value } })
+    CLOUD.token = result.token
+    localStorage.setItem('gpt-cloud-token', result.token)
+    $('loginDialog').close()
+    await cloudStart()
+  } catch (error) { alert('登录失败：' + error.message) }
+}
+
+$('doRegister').onclick = async () => {
+  try {
+    const result = await cloudApi('/api/register', { method: 'POST', body: { email: $('loginEmail').value.trim(), password: $('loginPassword').value } })
+    CLOUD.token = result.token
+    localStorage.setItem('gpt-cloud-token', result.token)
+    $('loginDialog').close()
+    await cloudStart()
+  } catch (error) { alert('注册失败：' + error.message) }
+}
+
+$('loginLater').onclick = () => $('loginDialog').close()
+
+$('account').onclick = async () => {
+  if (!CLOUD.token) { $('loginDialog').showModal(); return }
+  try { renderAccount(await cloudRefreshMe()) } catch {}
+  $('accountDialog').showModal()
+}
+
+$('closeAccount').onclick = () => $('accountDialog').close()
+$('logout').onclick = () => {
+  CLOUD.token = ''
+  localStorage.removeItem('gpt-cloud-token')
+  $('accountDialog').close()
+}
+$('newWorkspace').onclick = async () => {
+  const name = prompt('工作区名称', '项目 ' + (CLOUD.workspaces.length + 1))
+  if (!name) return
+  try {
+    await cloudApi('/api/workspaces', { method: 'POST', body: { name } })
+    renderAccount(await cloudRefreshMe())
+  } catch (error) { alert('创建失败：' + error.message) }
+}
+
+// 保存时顺带同步到云端
+globalThis.__cloudTouch = cloudSchedulePush
+
+cloudStart()
+
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {})
 </script>
 </body>
