@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>GPT 中转 · 对话与生图</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#171a21; --line:#262b36; --text:#e7e9ee; --muted:#98a0b3; --accent:#4d7cff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font: 15px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100dvh; }
+  header { display:flex; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  header b { font-size:15px; }
+  header .spacer { flex:1; }
+  select, input, textarea, button { font: inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  main { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .msg { white-space:pre-wrap; word-break:break-word; padding:10px 12px; border-radius:12px; max-width:86%; }
+  .user { align-self:flex-end; background:#2b3a63; }
+  .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); }
+  .bot img { max-width:100%; border-radius:10px; margin-top:8px; display:block; }
+  .muted { color:var(--muted); font-size:12px; }
+  footer { border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--bg); }
+  .row { display:flex; gap:8px; }
+  textarea { flex:1; resize:none; height:64px; }
+  .bar { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
+  .err { color:#ff8a8a; border:1px solid #5a2a2a; background:#28161a; }
+  dialog { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:14px; padding:16px; width:min(92vw,420px); }
+  dialog::backdrop { background:#000a; }
+  dialog label { display:block; margin:10px 0 4px; font-size:13px; color:var(--muted); }
+  dialog input { width:100%; }
+</style>
+</head>
+<body>
+<header>
+  <b>GPT 中转</b>
+  <span class="spacer"></span>
+  <button id="cfg">设置</button>
+  <button id="clear">清空</button>
+</header>
+<main id="log"></main>
+<footer>
+  <div class="row">
+    <textarea id="prompt" placeholder="输入消息，或点「生图」把这里当提示词"></textarea>
+    <button class="primary" id="send">发送</button>
+  </div>
+  <div class="bar">
+    <button id="img">生图</button>
+    <select id="size" title="尺寸"><option>1024x1024</option><option>1536x1024</option><option>1024x1536</option></select>
+    <span class="muted" id="hint">对话模型与生图模型在「设置」里改</span>
+  </div>
+</footer>
+
+<dialog id="settings">
+  <h3 style="margin:0 0 4px">设置</h3>
+  <label>API 地址</label>
+  <input id="base" placeholder="https://ai.stjapi.com">
+  <label>API 密钥</label>
+  <input id="key" type="password" placeholder="sk-...">
+  <label>对话模型</label>
+  <input id="chatModel" placeholder="gpt-5.6-terra">
+  <label>生图模型</label>
+  <input id="imgModel" placeholder="gpt-image-2.6-flare">
+  <div class="bar" style="margin-top:16px">
+    <button class="primary" id="save">保存</button>
+    <button id="cancel">取消</button>
+    <span class="spacer" style="flex:1"></span>
+    <button id="test">测试连接</button>
+  </div>
+</dialog>
+
+<script>
+const LS = 'gpt-relay-mobile-v1'
+const state = Object.assign({
+  base: 'https://ai.stjapi.com',
+  key: '',
+  chatModel: 'gpt-5.6-terra',
+  imgModel: 'gpt-image-2.6-flare',
+  messages: []
+}, JSON.parse(localStorage.getItem(LS) || '{}'))
+
+const save = () => localStorage.setItem(LS, JSON.stringify(state))
+const $ = id => document.getElementById(id)
+const log = $('log')
+
+function bubble(text, cls) {
+  const div = document.createElement('div')
+  div.className = 'msg ' + cls
+  div.textContent = text
+  log.append(div)
+  log.scrollTop = log.scrollHeight
+  return div
+}
+
+function render() {
+  log.innerHTML = ''
+  if (state.messages.length === 0) {
+    bubble('先点右上角「设置」填地址和密钥。之后直接输入聊天，或点「生图」。', 'bot muted')
+  }
+  for (const m of state.messages) {
+    if (m.role === 'user' && !m.imageOnly) bubble(m.content, 'user')
+    else if (m.role === 'assistant') bubble(m.content, 'bot')
+  }
+}
+
+function fail(where, status, body) {
+  const text = `${where}失败：HTTP ${status || '无响应'}\n${(body || '').slice(0, 400)}`
+  bubble(text, 'bot err')
+}
+
+async function api(path, body, stream) {
+  const url = state.base.replace(/\/+$/, '') + path
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + state.key },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw Object.assign(new Error('http'), { status: response.status, body: await response.text() })
+  return stream ? response : response.json()
+}
+
+async function send() {
+  const text = $('prompt').value.trim()
+  if (!text) return
+  if (!state.key) { bubble('还没填密钥：点右上角「设置」。', 'bot err'); return }
+  $('prompt').value = ''
+  state.messages.push({ role: 'user', content: text })
+  bubble(text, 'user')
+  save()
+  const out = bubble('…', 'bot')
+  let acc = ''
+  try {
+    const response = await api('/v1/chat/completions', {
+      model: state.chatModel,
+      messages: state.messages,
+      stream: true
+    }, true)
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let index
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim()
+        buffer = buffer.slice(index + 1)
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trim()
+        if (data === '[DONE]') continue
+        try {
+          const delta = JSON.parse(data)?.choices?.[0]?.delta?.content
+          if (delta) { acc += delta; out.textContent = acc; log.scrollTop = log.scrollHeight }
+        } catch {}
+      }
+    }
+    if (!acc) acc = '(空回复)'
+    out.textContent = acc
+    state.messages.push({ role: 'assistant', content: acc })
+    save()
+  } catch (error) {
+    out.remove()
+    fail('对话', error.status, error.body || error.message)
+  }
+}
+
+async function generate() {
+  const prompt = $('prompt').value.trim()
+  if (!prompt) { bubble('先在上面的输入框写生图提示词。', 'bot err'); return }
+  if (!state.key) { bubble('还没填密钥：点右上角「设置」。', 'bot err'); return }
+  const size = $('size').value
+  bubble('生图中：' + prompt, 'user')
+  const out = bubble('生成中，通常 20–60 秒…', 'bot muted')
+  try {
+    const json = await api('/v1/images/generations', {
+      model: state.imgModel, prompt, size, n: 1, response_format: 'b64_json'
+    })
+    const item = json?.data?.[0]
+    if (!item) throw Object.assign(new Error('empty'), { status: 200, body: JSON.stringify(json).slice(0, 400) })
+    const src = item.b64_json ? 'data:image/png;base64,' + item.b64_json : item.url
+    out.className = 'msg bot'
+    out.textContent = prompt
+    const img = document.createElement('img')
+    img.src = src
+    img.alt = prompt
+    out.append(img)
+    const saveLink = document.createElement('a')
+    saveLink.href = src
+    saveLink.download = 'gpt-image.png'
+    saveLink.textContent = '保存图片'
+    saveLink.className = 'muted'
+    saveLink.style.display = 'inline-block'
+    saveLink.style.marginTop = '8px'
+    out.append(document.createElement('br'), saveLink)
+    state.messages.push({ role: 'assistant', content: '🖼 ' + prompt })
+    save()
+  } catch (error) {
+    out.remove()
+    fail('生图', error.status, error.body || error.message)
+  }
+}
+
+$('send').onclick = send
+$('img').onclick = generate
+$('clear').onclick = () => { state.messages = []; save(); render() }
+
+const dialog = $('settings')
+$('cfg').onclick = () => {
+  $('base').value = state.base
+  $('key').value = state.key
+  $('chatModel').value = state.chatModel
+  $('imgModel').value = state.imgModel
+  dialog.showModal()
+}
+$('cancel').onclick = () => dialog.close()
+$('save').onclick = () => {
+  state.base = $('base').value.trim() || 'https://ai.stjapi.com'
+  state.key = $('key').value.trim()
+  state.chatModel = $('chatModel').value.trim() || 'gpt-5.6-terra'
+  state.imgModel = $('imgModel').value.trim() || 'gpt-image-2.6-flare'
+  save()
+  dialog.close()
+  $('hint').textContent = `对话 ${state.chatModel} · 生图 ${state.imgModel}`
+}
+$('test').onclick = async () => {
+  const base = ($('base').value.trim() || 'https://ai.stjapi.com').replace(/\/+$/, '')
+  const key = $('key').value.trim()
+  try {
+    const response = await fetch(base + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+      body: JSON.stringify({ model: $('chatModel').value.trim() || 'gpt-5.6-terra', messages: [{ role: 'user', content: 'ping' }], max_tokens: 8 })
+    })
+    const text = await response.text()
+    alert(response.ok ? '连接成功 ✅\n' + text.slice(0, 200) : `HTTP ${response.status}\n` + text.slice(0, 300))
+  } catch (error) {
+    alert('网络失败 ❌\n' + error.message + '\n（地址或网络问题）')
+  }
+}
+
+render()
+$('hint').textContent = `对话 ${state.chatModel} · 生图 ${state.imgModel}`
+</script>
+</body>
+</html>
