@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-gpt-image",
-  "version": "1.5.10",
+  "version": "1.5.11",
   "description": "GPT image generation and editing for DeepSeek Harness: image_generate and image_edit tools, plus an in-app settings page with connection test, model picker, and gallery.",
   "type": "module",
   "license": "MIT",
@@ -42,11 +42,15 @@
     "dsh": ">=0.2.1-0 <0.3.0"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-settings"]
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   }
 }

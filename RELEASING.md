@@ -4,9 +4,9 @@
 
 | 渠道 | 状态 |
 |---|---|
-| GitHub | 已上传，`main` 分支最新提交 `v1.5.10` |
+| GitHub | 已上传，`main` 分支最新提交 `v1.5.11` |
 | Gitee | 待「导入 GitHub 仓库」镜像 |
-| npm | 已发布 `1.2.0`；`1.5.10` 待发布 |
+| npm | 已发布 `1.2.0`；`1.5.11` 待发布 |
 
 仓库地址：
 
@@ -69,12 +69,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\admin\Documents\de
 
 也可以在网页上传：`https://github.com/hanlinwangluo/dsh-plugin-gpt-image/upload/main`。
 
-发布 Release：仓库右侧 **Releases → Create a new release**，tag 写 `v1.5.10`，把
-`dist/dsh-plugin-gpt-image-1.5.10.tgz` 作为附件上传，得到可直接安装的 tgz 直链。
+发布 Release：仓库右侧 **Releases → Create a new release**，tag 写 `v1.5.11`，把
+`dist/dsh-plugin-gpt-image-1.5.11.tgz` 作为附件上传，得到可直接安装的 tgz 直链。
 
 ## 4. 后续发新版
 
-1. 改 `package.json` 的 `version`（`1.5.10`、`1.5.10`…）并同步 README 里的版本号
+1. 改 `package.json` 的 `version`（`1.5.11`、`1.5.11`…）并同步 README 里的版本号
 2. `publish.ps1` 发 npm
 3. 用 `gh-upload.cjs`（或网页上传）把改动的文件推到 GitHub；Gitee 镜像会自动同步
 4. 打 tag / 发 Release，附新的 tgz
@@ -108,7 +108,7 @@ DSH 的可选 bundle `@deepseek-ai/dsh-experimental-plugin-market-bundle` 提供
       "metadata": { "category": "tools", "keywords": ["image", "gpt-image", "text-to-image", "image-edit", "deepseek-harness"] },
       "versions": [
         {
-          "version": "1.5.10",
+          "version": "1.5.11",
           "publishTimestamp": 1794201600,
           "source": { "type": "git", "url": "https://github.com/hanlinwangluo/dsh-plugin-gpt-image", "commit": "<该版本的 commit sha>" },
           "engines": { "dsh": ">=0.2.1-0 <0.3.0" }
@@ -126,3 +126,12 @@ DSH 的可选 bundle `@deepseek-ai/dsh-experimental-plugin-market-bundle` 提供
 
 - 按 DSH `0.2.1-rc.5` 的 `ctx.tools.register` / `ctx.slots.register` 编写；接口变化时需适配并调整 `engines.dsh`
 - 运行时零依赖、无构建步骤，git / tarball 安装都不需要 `prepare`
+
+
+## 待办（下一次发版）
+
+- [ ] 设置页增加「检查更新」：显示当前版本与 npm 上 latest 版本，有新版本时提示升级方式（宿主侧 3s 超时请求 https://registry.npmjs.org/dsh-plugin-gpt-image/latest）。
+
+## 待办（下一次发版）
+
+- [ ] 设置页增加「检查更新」：显示当前版本与 npm 上 latest 版本，有新版本时提示升级方式（宿主侧 3s 超时请求 https://registry.npmjs.org/dsh-plugin-gpt-image/latest）。
