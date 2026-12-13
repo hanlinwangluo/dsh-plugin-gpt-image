@@ -1028,10 +1028,40 @@ async function cloudRefreshMe() {
 function renderAccount(me) {
   const body = $('accountBody')
   body.innerHTML = ''
+
+  // 用 API 密钥进入的：不显示任何账号信息
+  if (keyMode()) {
+    const line = document.createElement('div')
+    line.textContent = '当前以 API 密钥使用：' + CLOUD.apiKey.slice(0, 10) + '…'
+    body.append(line)
+    const tip = document.createElement('div')
+    tip.className = 'muted'
+    tip.style.marginTop = '8px'
+    tip.textContent = '密钥模式不关联账号，没有账号信息与开发者后台。想管理密钥请用账号登录。'
+    body.append(tip)
+    const switchButton = document.createElement('button')
+    switchButton.textContent = '改用账号登录'
+    switchButton.style.cssText = 'margin-top:12px;padding:6px 12px'
+    switchButton.onclick = () => {
+      CLOUD.apiKey = ''
+      localStorage.removeItem('gpt-api-key')
+      $('accountDialog').close()
+      openEntry()
+    }
+    body.append(switchButton)
+    return
+  }
+
   const info = document.createElement('div')
   info.textContent = '已登录：' + (me?.email ?? '')
   body.append(info)
-  for (const workspace of CLOUD.workspaces) {
+  const wsCount = document.createElement('div')
+  wsCount.className = 'muted'
+  wsCount.style.marginTop = '6px'
+  wsCount.textContent = '工作区 ' + CLOUD.workspaces.length + ' 个 · 当前：' + (CLOUD.workspaces.find(ws => ws.id === CLOUD.active)?.name ?? '—')
+  body.append(wsCount)
+
+  for (const workspace of []) {
     const row = document.createElement('div')
     row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap'
     const name = document.createElement('span')
@@ -1074,9 +1104,9 @@ function renderAccount(me) {
     body.append(line)
   }
   const devButton = document.createElement('button')
-  devButton.textContent = '开发者 · API 密钥'
-  devButton.style.cssText = 'margin-top:10px;padding:6px 10px'
-  devButton.onclick = () => openDev()
+  devButton.textContent = '进入开发者页面 →'
+  devButton.style.cssText = 'margin-top:12px;padding:8px 14px;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600'
+  devButton.onclick = () => { location.href = '/console' }
   body.append(devButton)
   const hint = document.createElement('div')
   hint.style.marginTop = '10px'
@@ -1180,7 +1210,11 @@ $('useApiKey').onclick = async () => {
 }
 
 $('account').onclick = async () => {
-  if (!cloudEnabled()) { alert('云端账号需要从服务地址打开：http://192.168.1.156:8787/ （同一 Wi-Fi）。当前是本地模式。'); return }
+  if (keyMode()) {
+    renderAccount(null)
+    $('accountDialog').showModal()
+    return
+  }
   if (!CLOUD.token) { openEntry(); return }
   try { renderAccount(await cloudRefreshMe()) } catch {}
   $('accountDialog').showModal()
