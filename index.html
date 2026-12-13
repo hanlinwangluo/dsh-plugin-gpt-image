@@ -165,13 +165,14 @@
   </div>
 
   <div id="paneKey" style="display:none">
-    <div class="muted" style="margin-bottom:8px;font-size:12px">
-      密钥在开发者后台创建：注册/登录后打开「账号 / 云端 → 进入开发者页面」，点「创建 API 密钥」。列表里复制的掩码（sk-84abc...a71b）也能直接用于登录。
+    <div class="bar" id="quickRow" style="display:none;margin-bottom:10px">
+      <button id="quickLogin" class="primary" style="width:100%">快捷登录（当前已登录账号）</button>
     </div>
     <label>API 密钥</label>
     <input id="apiKeyInput" placeholder="sk-84abc...a71b">
     <div class="bar" style="margin-top:14px">
       <button id="useApiKey" class="primary">确认使用密钥登录</button>
+      <button id="goCreate">去创建 API 密钥</button>
     </div>
   </div>
 </dialog>
@@ -1229,6 +1230,8 @@ function renderAccount(me) {
 
 function openEntry() {
   const dialog = $('loginDialog')
+  const hasAccount = Boolean(localStorage.getItem('gpt-cloud-token') || localStorage.getItem('gpt-console-token'))
+  if ($('quickRow')) $('quickRow').style.display = hasAccount ? 'flex' : 'none'
   const note = $('entryNote')
   if (note) {
     note.textContent = cloudEnabled()
@@ -1303,6 +1306,26 @@ $('loginDialog').addEventListener('cancel', event => event.preventDefault())
 $('loginDialog').addEventListener('click', event => { if (event.target === $('loginDialog')) event.stopPropagation() })
 
 
+
+$('quickLogin').onclick = async () => {
+  const token = localStorage.getItem('gpt-cloud-token') || localStorage.getItem('gpt-console-token') || ''
+  if (!token) { alert('当前没有登录中的账号，请先用账号登录'); return }
+  CLOUD.token = token
+  localStorage.setItem('gpt-cloud-token', token)
+  $('loginDialog').close()
+  try {
+    const me = await cloudRefreshMe()
+    await cloudPull()
+    renderAccount(me)
+  } catch {}
+  bubble('已快捷登录当前账号。', 'bot muted')
+}
+
+$('goCreate').onclick = () => {
+  const token = localStorage.getItem('gpt-console-token') || localStorage.getItem('gpt-cloud-token') || ''
+  if (token) localStorage.setItem('gpt-console-token', token)
+  location.href = '/console'
+}
 
 $('useApiKey').onclick = async () => {
   const value = $('apiKeyInput').value.trim()
