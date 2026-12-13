@@ -248,6 +248,29 @@ window.addEventListener('error', event => {
   } catch {}
 })
 
+function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {}
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0'
+    document.body.append(area)
+    area.select()
+    area.setSelectionRange(0, text.length)
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
 const LS = 'gpt-relay-mobile-v2'
 const uid = () => Math.random().toString(36).slice(2, 10)
 const stored = JSON.parse(localStorage.getItem(LS) || localStorage.getItem('gpt-relay-mobile-v1') || '{}')
@@ -1204,7 +1227,7 @@ function renderAccount(me) {
     key.style.opacity = '0.75'
     key.style.cursor = 'pointer'
     key.title = '点击复制'
-    key.onclick = () => { navigator.clipboard?.writeText(workspace.api_key); key.textContent = '已复制' }
+    key.onclick = () => { key.textContent = copyText(workspace.api_key) ? '已复制' : '复制失败' }
     const relayButton = document.createElement('button')
     relayButton.textContent = workspace.relay_base ? '改中转密钥' : '设置中转密钥'
     relayButton.style.cssText = 'padding:4px 8px;font-size:12px'
@@ -1444,7 +1467,7 @@ function renderDev(me) {
     key.textContent = maskKey(workspace.api_key)
     key.title = '点击复制完整密钥'
     key.style.cursor = 'pointer'
-    key.onclick = () => { navigator.clipboard?.writeText(workspace.api_key); key.textContent = '已复制' }
+    key.onclick = () => { key.textContent = copyText(workspace.api_key) ? '已复制' : '复制失败' }
     const project = document.createElement('span')
     project.textContent = workspace.id === CLOUD.active ? '当前' : '项目 ' + (index + 1)
     const date = document.createElement('span')
