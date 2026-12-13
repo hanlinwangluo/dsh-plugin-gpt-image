@@ -94,7 +94,7 @@
   <div id="sessions"></div>
   <footer>
     <button id="cfg">设置</button>
-    <button id="account">账号 / 云端</button>
+    <button id="account" onclick="window.openAccount && window.openAccount()">账号 / 云端</button>
     <div class="muted" id="usage" style="display:none"></div><div class="muted" id="build" style="display:none"></div>
   </footer>
 </aside>
@@ -214,6 +214,15 @@
 </dialog>
 
 <script>
+window.addEventListener('error', event => {
+  try {
+    const bar = document.createElement('div')
+    bar.textContent = '脚本错误：' + (event.message || 'unknown')
+    bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#b00020;color:#fff;font-size:12px;padding:8px 12px;z-index:99999'
+    document.body.append(bar)
+  } catch {}
+})
+
 const LS = 'gpt-relay-mobile-v2'
 const uid = () => Math.random().toString(36).slice(2, 10)
 const stored = JSON.parse(localStorage.getItem(LS) || localStorage.getItem('gpt-relay-mobile-v1') || '{}')
@@ -1209,15 +1218,19 @@ $('useApiKey').onclick = async () => {
   } catch (error) { alert('连接失败：' + error.message) }
 }
 
-$('account').onclick = async () => {
-  if (keyMode()) {
-    renderAccount(null)
-    $('accountDialog').showModal()
-    return
+window.openAccount = async () => {
+  try {
+    if (keyMode()) {
+      renderAccount(null)
+      if (!$('accountDialog').open) $('accountDialog').showModal()
+      return
+    }
+    if (!CLOUD.token) { openEntry(); return }
+    try { renderAccount(await cloudRefreshMe()) } catch {}
+    if (!$('accountDialog').open) $('accountDialog').showModal()
+  } catch (error) {
+    alert('打开账号面板失败：' + (error?.message ?? error))
   }
-  if (!CLOUD.token) { openEntry(); return }
-  try { renderAccount(await cloudRefreshMe()) } catch {}
-  $('accountDialog').showModal()
 }
 
 $('closeAccount').onclick = () => $('accountDialog').close()
