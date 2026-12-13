@@ -151,12 +151,18 @@
     <button class="primary" id="doLogin">登录</button>
     <button id="doRegister">注册</button>
     <span style="flex:1"></span>
-    <button id="loginLater">以后再说</button>
+    <button id="loginLater">本地使用</button>
+  </div>
+  <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
+  <div class="muted" style="margin-bottom:6px">或者：直接用 API 密钥进入（密钥在开发者页面创建）</div>
+  <input id="apiKeyInput" placeholder="sk_...">
+  <div class="bar" style="margin-top:10px">
+    <button id="useApiKey" class="primary">用密钥进入</button>
   </div>
 </dialog>
 
 <dialog id="accountDialog">
-  <h3 style="margin:0 0 6px">账号</h3>
+  <h3 style="margin:0 0 6px">账号 / 开发者</h3>
   <div id="accountBody" class="muted"></div>
   <div class="bar" style="margin-top:14px">
     <button id="newWorkspace">新建工作区</button>
@@ -621,6 +627,8 @@ async function send() {
 
   if (genIntent) return generateImage(session, text || files[0] || '按附件内容生成图片', images)
 
+  if (keyMode()) return chatViaKey(session, text, hints, images)
+
   // ---- 纯对话 ----
   const out = bubble('…', 'bot')
   let acc = ''
@@ -668,6 +676,7 @@ async function send() {
 
 // ---------------- 生图 / 图生图 ----------------
 async function generateImage(session, prompt, images) {
+  if (keyMode()) return imageViaKey(session, prompt, images)
   const key = state.imageKey || state.chatKey
   if (!key) { bubble('还没填生图密钥：点右上角「设置」。', 'bot err'); return }
   const size = sizeFor(prompt)
@@ -735,7 +744,8 @@ $('effort').onchange = () => { state.effort = $('effort').value; save(); updateU
 function updateUsage() {
   const session = current()
   const effort = state.effort ? '推理 ' + state.effort : '推理 默认'
-  $('usage').textContent = `${state.chatModel} · ${effort} · 生图 ${state.imgModel}（尺寸自动）\n会话 ${state.sessions.length} 个 · 消息 ${session.messages.length} 条`
+  const mode = keyMode() ? 'API 密钥模式' : (CLOUD.token ? '账号已登录' : '本地模式')
+  $('usage').textContent = `${state.chatModel} · ${effort} · 生图 ${state.imgModel}（尺寸自动）\n${mode} · 会话 ${state.sessions.length} 个 · 消息 ${session.messages.length} 条`
 }
 
 const dialog = $('settings')
@@ -810,8 +820,82 @@ $('effort').value = state.effort || ''
 if (window.innerWidth <= 720) $('drawer').classList.add('hide')
 renderSessions(); render(); updateUsage()
 if (state.chatKey || state.imageKey) loadModels()
+async function chatViaKey(session, text, hints, images) {
+  const out = bubble('…', 'bot')
+  const parts = []
+  if (text) parts.push({ type: 'text', text: hints ? text + '\n\n' + hints : text })
+  else if (hints) parts.push({ type: 'text', text: hints })
+  for (const src of images) parts.push({ type: 'image_url', image_url: { url: src } })
+  try {
+    const json = await keyApi('/api/v1/chat', {
+      sessionId: session.id,
+      model: state.chatModel,
+      messages: [{ role: 'user', content: parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts }],
+    })
+    const reply = json.reply || '(空回复)'
+    out.textContent = reply
+    session.messages.push({ role: 'assistant', content: reply })
+    save()
+  } catch (error) {
+    out.remove()
+    fail('对话（密钥模式）', error)
+  }
+}
+
+async function imageViaKey(session, prompt, images) {
+  const size = sizeFor(prompt)
+  const out = bubble(images.length ? '正在按你的要求改图…' : `正在生成（${size}）…`, 'bot muted')
+  try {
+    const json = await keyApi('/api/v1/image', {
+      prompt,
+      size,
+      model: state.imgModel,
+      imageBase64: images[0] ?? null,
+    })
+    const src = json.b64_json ? 'data:image/png;base64,' + json.b64_json : json.url
+    out.remove()
+    const div = bubble(prompt, 'bot')
+    const img = document.createElement('img')
+    img.src = src
+    div.append(img)
+    const link = document.createElement('a')
+    link.href = src
+    link.download = 'gpt-image.png'
+    link.textContent = '保存图片'
+    link.className = 'muted'
+    link.style.cssText = 'display:inline-block;margin-top:6px'
+    div.append(link)
+    session.messages.push({ role: 'assistant', content: prompt, images: [src] })
+    save()
+  } catch (error) {
+    out.remove()
+    fail(images.length ? '图生图（密钥模式）' : '生图（密钥模式）', error)
+  }
+}
+
 // ---------------- 云端账号与同步 ----------------
-const CLOUD = { token: localStorage.getItem('gpt-cloud-token') || '', workspaces: [], active: '', timer: 0 }
+const CLOUD = {
+  token: localStorage.getItem('gpt-cloud-token') || '',
+  apiKey: localStorage.getItem('gpt-api-key') || '',
+  workspaces: [],
+  active: '',
+  timer: 0,
+}
+
+function keyMode() { return Boolean(CLOUD.apiKey) }
+
+async function keyApi(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': CLOUD.apiKey },
+    body: JSON.stringify(body ?? {}),
+  })
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch {}
+  if (!response.ok) throw { status: response.status, body: json?.error ?? text.slice(0, 300) }
+  return json
+}
 
 async function cloudApi(path, { method = 'GET', body } = {}) {
   const response = await fetch(path, {
@@ -921,8 +1005,28 @@ function renderAccount(me) {
     key.style.cursor = 'pointer'
     key.title = '点击复制'
     key.onclick = () => { navigator.clipboard?.writeText(workspace.api_key); key.textContent = '已复制' }
-    row.append(name, key)
+    const relayButton = document.createElement('button')
+    relayButton.textContent = workspace.relay_base ? '改中转密钥' : '设置中转密钥'
+    relayButton.style.cssText = 'padding:4px 8px;font-size:12px'
+    relayButton.onclick = async () => {
+      const relayBase = prompt('中转地址', workspace.relay_base || 'https://ai.stjapi.com')
+      if (relayBase === null) return
+      const relayKey = prompt('中转 API 密钥（用于这个工作区的 API 调用）', '')
+      if (!relayKey) return
+      try {
+        await cloudApi('/api/workspaces/' + workspace.id + '/relay', { method: 'POST', body: { relayBase, relayKey } })
+        renderAccount(await cloudRefreshMe())
+        alert('已保存，这个工作区的密钥可以直接调 /api/v1/chat 了')
+      } catch (error) { alert('保存失败：' + error.message) }
+    }
+    row.append(name, key, relayButton)
     body.append(row)
+  }
+  if (CLOUD.apiKey) {
+    const line = document.createElement('div')
+    line.style.marginTop = '8px'
+    line.textContent = '当前以 API 密钥模式使用：' + CLOUD.apiKey.slice(0, 10) + '…'
+    body.append(line)
   }
   const hint = document.createElement('div')
   hint.style.marginTop = '10px'
@@ -965,6 +1069,24 @@ $('doRegister').onclick = async () => {
 }
 
 $('loginLater').onclick = () => $('loginDialog').close()
+
+$('useApiKey').onclick = async () => {
+  const value = $('apiKeyInput').value.trim()
+  if (!value.startsWith('sk_')) { alert('API 密钥格式应以 sk_ 开头'); return }
+  try {
+    const response = await fetch('/api/v1/models', { headers: { 'x-api-key': value } })
+    if (!response.ok) {
+      const detail = await response.text()
+      alert('这个密钥不能用：' + detail.slice(0, 200))
+      return
+    }
+    CLOUD.apiKey = value
+    localStorage.setItem('gpt-api-key', value)
+    $('loginDialog').close()
+    updateUsage()
+    bubble('已用 API 密钥进入，会话记录会保存在服务端（按密钥隔离）。', 'bot muted')
+  } catch (error) { alert('连接失败：' + error.message) }
+}
 
 $('account').onclick = async () => {
   if (!CLOUD.token) { $('loginDialog').showModal(); return }
