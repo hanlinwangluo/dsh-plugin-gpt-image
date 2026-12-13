@@ -1064,6 +1064,7 @@ function renderAccount(me) {
 function openEntry() {
   const dialog = $('loginDialog')
   if (!dialog.open) dialog.showModal()
+  setTimeout(() => { try { $('loginEmail').focus() } catch {} }, 60)
 }
 
 async function cloudStart() {
@@ -1081,6 +1082,7 @@ async function cloudStart() {
 }
 
 $('doLogin').onclick = async () => {
+  if (!readCredentials()) return
   try {
     const result = await cloudApi('/api/login', { method: 'POST', body: { email: $('loginEmail').value.trim(), password: $('loginPassword').value } })
     CLOUD.token = result.token
@@ -1092,6 +1094,7 @@ $('doLogin').onclick = async () => {
 }
 
 $('doRegister').onclick = async () => {
+  if (!readCredentials()) return
   try {
     const result = await cloudApi('/api/register', { method: 'POST', body: { email: $('loginEmail').value.trim(), password: $('loginPassword').value } })
     CLOUD.token = result.token
@@ -1101,6 +1104,22 @@ $('doRegister').onclick = async () => {
     await openDev()
   } catch (error) { alert('注册失败：' + error.message) }
 }
+
+function readCredentials() {
+  const email = ($('loginEmail').value || '').trim()
+  const password = $('loginPassword').value || ''
+  if (!email) { $('loginEmail').focus(); alert('请先填写邮箱'); return null }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('loginEmail').focus(); alert('邮箱格式不对，例如 you@example.com'); return null }
+  if (password.length < 6) { $('loginPassword').focus(); alert('密码至少 6 位'); return null }
+  return { email, password }
+}
+
+$('loginPassword').addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); $('doLogin').click() }
+})
+$('loginEmail').addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); $('loginPassword').focus() }
+})
 
 $('loginDialog').addEventListener('cancel', event => event.preventDefault())
 $('loginDialog').addEventListener('click', event => { if (event.target === $('loginDialog')) event.stopPropagation() })
