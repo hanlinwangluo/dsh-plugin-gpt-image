@@ -266,6 +266,15 @@ const CLOUD = (globalThis.__cloud ??= {
   timer: 0,
 })
 
+// 从开发者后台点「返回对话」过来时，强制重新选择登录方式
+if (new URLSearchParams(location.search).get('fresh') === '1') {
+  CLOUD.token = ''
+  CLOUD.apiKey = ''
+  localStorage.removeItem('gpt-cloud-token')
+  localStorage.removeItem('gpt-api-key')
+  history.replaceState(null, '', location.pathname)
+}
+
 let attachments = []
 const $ = id => document.getElementById(id)
 const log = $('log')
