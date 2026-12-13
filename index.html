@@ -154,16 +154,27 @@
   </div>
 
   <div id="paneAccount">
-    <label>邮箱</label>
-    <input id="loginEmail" type="email" placeholder="you@example.com">
-    <label>密码（至少 6 位）</label>
-    <input id="loginPassword" type="password" placeholder="••••••">
-    <div class="bar" style="margin-top:14px">
-      <button class="primary" id="doLogin">确认登录</button>
-      <button id="doRegister">没有账号？注册</button>
+    <div id="paneQuick" style="display:none">
+      <div class="muted" style="margin-bottom:10px">上次登录的账号</div>
+      <div id="quickEmail" style="font-weight:600;margin-bottom:16px"></div>
+      <div class="bar">
+        <button class="primary" id="quickConfirm">确认登录</button>
+        <button id="quickOther">其他账号登录</button>
+      </div>
     </div>
-    <div class="bar" id="quickRow" style="display:none;margin-top:10px">
-      <button id="quickLogin" style="width:100%">快捷登录（当前已登录账号）</button>
+
+    <div id="paneForm">
+      <label>邮箱</label>
+      <input id="loginEmail" type="email" placeholder="you@example.com">
+      <label>密码（至少 6 位）</label>
+      <input id="loginPassword" type="password" placeholder="••••••">
+      <div class="bar" style="margin-top:14px">
+        <button class="primary" id="doLogin">确认登录</button>
+        <button id="doRegister">没有账号？注册</button>
+      </div>
+      <div class="bar" id="quickRow" style="display:none;margin-top:10px">
+        <button id="quickLogin" style="width:100%">快捷登录上次的账号</button>
+      </div>
     </div>
   </div>
 
@@ -1230,8 +1241,10 @@ function renderAccount(me) {
 
 function openEntry() {
   const dialog = $('loginDialog')
-  const hasAccount = Boolean(localStorage.getItem('gpt-cloud-token') || localStorage.getItem('gpt-console-token'))
+  const hasAccount = Boolean(savedToken())
   if ($('quickRow')) $('quickRow').style.display = hasAccount ? 'flex' : 'none'
+  if (hasAccount && typeof showAccountView === 'function') showAccountView('quick')
+  else if (typeof showAccountView === 'function') showAccountView('form')
   const note = $('entryNote')
   if (note) {
     note.textContent = cloudEnabled()
@@ -1290,13 +1303,47 @@ $('loginEmail').addEventListener('keydown', event => {
   if (event.key === 'Enter') { event.preventDefault(); $('loginPassword').focus() }
 })
 
+function savedToken() {
+  return localStorage.getItem('gpt-cloud-token') || localStorage.getItem('gpt-console-token') || ''
+}
+
+function savedEmail() {
+  return localStorage.getItem('gpt-cloud-email') || ''
+}
+
+function showAccountView(view) {
+  const quick = view === 'quick'
+  $('paneQuick').style.display = quick ? 'block' : 'none'
+  $('paneForm').style.display = quick ? 'none' : 'block'
+  if (quick) $('quickEmail').textContent = savedEmail() || '（未记录邮箱）'
+  setTimeout(() => { try { (quick ? $('quickConfirm') : $('loginEmail')).focus() } catch {} }, 50)
+}
+
 function showPane(which) {
   const account = which === 'account'
   $('paneAccount').style.display = account ? 'block' : 'none'
   $('paneKey').style.display = account ? 'none' : 'block'
   $('tabAccount').classList.toggle('on', account)
   $('tabKey').classList.toggle('on', !account)
-  setTimeout(() => { try { (account ? $('loginEmail') : $('apiKeyInput')).focus() } catch {} }, 50)
+  if (account) showAccountView(savedToken() ? 'quick' : 'form')
+  else setTimeout(() => { try { $('apiKeyInput').focus() } catch {} }, 50)
+}
+
+$('quickOther').onclick = () => showAccountView('form')
+$('quickLogin').onclick = () => showAccountView('quick')
+
+$('quickConfirm').onclick = async () => {
+  const token = savedToken()
+  if (!token) { showAccountView('form'); return }
+  CLOUD.token = token
+  localStorage.setItem('gpt-cloud-token', token)
+  $('loginDialog').close()
+  try {
+    const me = await cloudRefreshMe()
+    await cloudPull()
+    renderAccount(me)
+  } catch {}
+  updateUsage()
 }
 
 $('tabAccount').onclick = () => showPane('account')
