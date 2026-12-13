@@ -95,7 +95,7 @@
   <footer>
     <button id="cfg">设置</button>
     <button id="account">账号 / 云端</button>
-    <div class="muted" id="usage"></div>
+    <div class="muted" id="usage"></div><div class="muted" id="build"></div>
   </footer>
 </aside>
 
@@ -774,6 +774,7 @@ function updateUsage() {
   const session = current()
   const effort = state.effort ? '推理 ' + state.effort : '推理 默认'
   const mode = keyMode() ? 'API 密钥模式' : (CLOUD.token ? '账号已登录' : '本地模式')
+  if ($('build')) $('build').textContent = '构建 v20 · 强制登录版'
   $('usage').textContent = `${state.chatModel} · ${effort} · 生图 ${state.imgModel}（尺寸自动）\n${mode} · 会话 ${state.sessions.length} 个 · 消息 ${session.messages.length} 条`
 }
 
