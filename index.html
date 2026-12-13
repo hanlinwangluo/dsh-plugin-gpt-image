@@ -687,6 +687,7 @@ async function send() {
   if (genIntent) return generateImage(session, text || files[0] || '按附件内容生成图片', images)
 
   if (keyMode()) return chatViaKey(session, text, hints, images)
+  if (accountMode() && !state.chatKey) return chatViaAccount(session, text, hints, images)
 
   // ---- 纯对话 ----
   const out = bubble('…', 'bot')
@@ -743,6 +744,7 @@ function imageModelCandidates() {
 
 async function generateImage(session, prompt, images) {
   if (keyMode()) return imageViaKey(session, prompt, images)
+  if (accountMode() && !state.imageKey) return imageViaAccount(session, prompt, images)
   const key = state.imageKey || state.chatKey
   if (!key) { bubble('还没填生图密钥：点右上角「设置」。', 'bot err'); return }
   const size = sizeFor(prompt)
@@ -898,6 +900,82 @@ $('effort').value = state.effort || ''
 if (window.innerWidth <= 720) $('drawer').classList.add('hide')
 renderSessions(); render(); updateUsage()
 if (state.chatKey || state.imageKey) loadModels()
+function accountMode() {
+  return Boolean(CLOUD.token) && !keyMode()
+}
+
+async function accountApi(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CLOUD.token },
+    body: JSON.stringify(body ?? {}),
+  })
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch {}
+  if (!response.ok) throw { status: response.status, body: json?.error ?? text.slice(0, 300) }
+  return json
+}
+
+async function chatViaAccount(session, text, hints, images) {
+  const out = bubble('…', 'bot')
+  const parts = []
+  if (text) parts.push({ type: 'text', text: hints ? text + '\n\n' + hints : text })
+  else if (hints) parts.push({ type: 'text', text: hints })
+  for (const src of images) parts.push({ type: 'image_url', image_url: { url: src } })
+  try {
+    const json = await accountApi('/api/account/chat', {
+      sessionId: session.id,
+      model: state.chatModel,
+      messages: [{ role: 'user', content: parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts }],
+    })
+    const reply = json.reply || '(空回复)'
+    out.textContent = reply
+    session.messages.push({ role: 'assistant', content: reply })
+    save()
+  } catch (error) {
+    out.remove()
+    fail('对话（主账号）', error)
+  }
+}
+
+async function imageViaAccount(session, prompt, images) {
+  const size = sizeFor(prompt)
+  const out = bubble(images.length ? '正在按你的要求改图…' : `正在生成（${size}）…`, 'bot muted')
+  try {
+    let json = null
+    let lastError = null
+    for (const model of imageModelCandidates()) {
+      try {
+        json = await accountApi('/api/account/image', { prompt, size, model, imageBase64: images[0] ?? null })
+        state.imgModel = model
+        break
+      } catch (error) {
+        lastError = error
+      }
+    }
+    if (!json) throw lastError ?? { status: 0, body: '没有可用的生图模型' }
+    const src = json.b64_json ? 'data:image/png;base64,' + json.b64_json : json.url
+    out.remove()
+    const div = bubble(prompt, 'bot')
+    const img = document.createElement('img')
+    img.src = src
+    div.append(img)
+    const link = document.createElement('a')
+    link.href = src
+    link.download = 'gpt-image.png'
+    link.textContent = '保存图片'
+    link.className = 'muted'
+    link.style.cssText = 'display:inline-block;margin-top:6px'
+    div.append(link)
+    session.messages.push({ role: 'assistant', content: prompt, images: [src] })
+    save()
+  } catch (error) {
+    out.remove()
+    fail(images.length ? '图生图（主账号）' : '生图（主账号）', error)
+  }
+}
+
 async function chatViaKey(session, text, hints, images) {
   const out = bubble('…', 'bot')
   const parts = []
