@@ -152,6 +152,7 @@
     <button id="doRegister">注册</button>
     <span style="flex:1"></span>
     <button id="loginLater">本地使用</button>
+    <button id="skipConfig">先配置中转</button>
   </div>
   <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
   <div class="muted" style="margin-bottom:6px">或者：直接用 API 密钥进入（密钥在开发者页面创建）</div>
@@ -1074,7 +1075,19 @@ $('doRegister').onclick = async () => {
   } catch (error) { alert('注册失败：' + error.message) }
 }
 
+$('loginDialog').addEventListener('cancel', event => { event.preventDefault(); $('loginDialog').close() })
+
 $('loginLater').onclick = () => $('loginDialog').close()
+
+$('skipConfig').onclick = () => {
+  $('loginDialog').close()
+  $('base').value = state.base
+  $('chatKey').value = state.chatKey
+  $('imageKey').value = state.imageKey
+  $('chatModel').value = state.chatModel
+  $('imgModel').value = state.imgModel
+  if (!$('settings').open) $('settings').showModal()
+}
 
 $('useApiKey').onclick = async () => {
   const value = $('apiKeyInput').value.trim()
