@@ -1,0 +1,16 @@
+{
+  "name": "GPT 中转 · 对话与生图",
+  "short_name": "GPT 中转",
+  "description": "用自建中转的 GPT 模型聊天、看图、生成图片",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "maskable" }
+  ]
+}
