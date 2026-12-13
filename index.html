@@ -375,6 +375,14 @@ function readDataUrl(file) {
   })
 }
 
+function updatePlaceholder() {
+  const parts = state.skills.map(key => SKILLS[key]?.hint).filter(Boolean)
+  if (state.think) parts.push('以最高推理强度仔细思考。')
+  $('prompt').placeholder = parts.length
+    ? parts.join(' ')
+    : '问点什么…  输入 @ 选技能，说「画一张横版海报」直接出图'
+}
+
 function renderModes() {
   const box = $('modeChips')
   box.innerHTML = ''
@@ -393,14 +401,7 @@ function renderModes() {
     if (meta) add(meta.label, () => { state.skills = state.skills.filter(item => item !== key) })
   }
   if (state.think) add('🧠 深入思考', () => { state.think = false })
-  const hints = state.skills.map(key => SKILLS[key]?.hint).filter(Boolean)
-  if (state.think) hints.push('（推理强度设为最高）')
-  if (hints.length) {
-    const preview = document.createElement('div')
-    preview.className = 'hintPreview'
-    preview.textContent = '将附加给模型：' + hints.join(' ')
-    box.append(preview)
-  }
+  updatePlaceholder()
 }
 
 // ---------------- 插件 ----------------
