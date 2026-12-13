@@ -58,6 +58,18 @@
   button.circle { width:36px; height:36px; border-radius:50%; padding:0; display:grid; place-items:center; font-size:17px; background:var(--accent); border-color:var(--accent); color:#fff; }
   select.pill { border-radius:999px; padding:6px 10px; font-size:13px; max-width:44vw; }
   .bar { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
+  #modeChips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+  #modeChips:empty { display:none; }
+  .mode { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:4px 10px; font-size:12px; background:transparent; }
+  .mode button { border:none; background:transparent; color:inherit; padding:0; font-size:13px; cursor:pointer; }
+  .sheet { position:fixed; left:12px; right:12px; bottom:calc(84px + env(safe-area-inset-bottom)); background:var(--card); border:1px solid var(--line); border-radius:18px; padding:8px; box-shadow:0 10px 40px #0004; z-index:30; }
+  .sheet.hide, .mention.hide { display:none; }
+  .sheet button { display:flex; gap:12px; align-items:center; width:100%; border:none; background:transparent; padding:12px 10px; font-size:15px; text-align:left; border-radius:12px; }
+  .sheet button:hover { background:var(--hover); }
+  .mention { position:fixed; left:12px; right:12px; bottom:calc(84px + env(safe-area-inset-bottom)); max-height:46vh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:6px; box-shadow:0 10px 40px #0004; z-index:31; }
+  .mention div { padding:11px 10px; border-radius:10px; display:flex; gap:10px; align-items:center; cursor:pointer; font-size:15px; }
+  .mention div:hover, .mention div.on { background:var(--hover); }
+  .mention small { margin-left:auto; color:var(--muted); font-size:12px; }
   .row { display:flex; gap:8px; align-items:flex-end; }
   dialog { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:14px; padding:16px; width:min(92vw,440px); }
   dialog::backdrop { background:#000a; }
@@ -88,8 +100,9 @@
   <main id="log"></main>
   <div id="composer">
     <div class="card">
+      <div id="modeChips"></div>
       <div id="chips"></div>
-      <textarea id="prompt" placeholder="说点什么；说「画一张横版海报」会直接出图"></textarea>
+      <textarea id="prompt" placeholder="说点什么；输入 @ 选择功能；说「画一张横版海报」会直接出图"></textarea>
       <div class="cardbar">
         <button id="pick" class="round" title="添加图片或文件">＋</button>
         <select id="effort" class="pill" title="推理强度">
@@ -104,8 +117,16 @@
       </div>
     </div>
   </div>
+  <div id="sheet" class="sheet hide">
+    <button data-act="camera">📷 相机</button>
+    <button data-act="photo">🖼 照片</button>
+    <button data-act="file">📎 文件</button>
+    <button data-act="think">🧠 深入思考（高推理）</button>
+  </div>
+  <div id="mention" class="mention hide"></div>
 </section>
 <input id="file" type="file" multiple hidden>
+<input id="camera" type="file" accept="image/*" capture="environment" hidden>
 
 <dialog id="settings">
   <h3 style="margin:0 0 4px">设置</h3>
@@ -309,7 +330,92 @@ function addChip(item) {
   $('chips').append(chip)
 }
 
-$('pick').onclick = () => $('file').click()
+$('pick').onclick = () => { $('sheet').classList.toggle('hide'); $('mention').classList.add('hide') }
+$('sheet').onclick = event => {
+  const action = event.target.closest('button')?.dataset.act
+  if (!action) return
+  $('sheet').classList.add('hide')
+  if (action === 'camera') $('camera').click()
+  if (action === 'photo') $('file').click()
+  if (action === 'file') $('file').click()
+  if (action === 'think') { state.think = !state.think; save(); renderModes() }
+}
+$('camera').onchange = async () => {
+  const file = $('camera').files?.[0]
+  if (!file) return
+  attachments.push({ kind: 'image', name: file.name || '相机照片', dataUrl: await readDataUrl(file) })
+  addChip(attachments[attachments.length - 1])
+  $('camera').value = ''
+}
+
+function readDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+function renderModes() {
+  const box = $('modeChips')
+  box.innerHTML = ''
+  const add = (label, clear) => {
+    const chip = document.createElement('span')
+    chip.className = 'mode'
+    chip.textContent = label
+    const x = document.createElement('button')
+    x.textContent = '×'
+    x.onclick = () => { clear(); save(); renderModes() }
+    chip.append(x)
+    box.append(chip)
+  }
+  if (state.forceImage) add('🎨 绘图模式', () => { state.forceImage = false })
+  if (state.think) add('🧠 深入思考', () => { state.think = false })
+}
+
+// ---------------- @ 功能菜单 ----------------
+const MENTIONS = [
+  { key: '创建图像', icon: '🎨', hint: '绘图', run: () => { state.forceImage = true } },
+  { key: '绘制', icon: '🖌', hint: '绘图', run: () => { state.forceImage = true } },
+  { key: '深入思考', icon: '🧠', hint: '高推理', run: () => { state.think = true } },
+  { key: '新会话', icon: '＋', hint: '操作', run: () => $('newChat').click() },
+  { key: '清空当前会话', icon: '🗑', hint: '操作', run: () => {
+      const session = current(); session.messages = []; session.title = '新会话'; save(); renderSessions(); render()
+    } }
+]
+
+function showMentions(query) {
+  const box = $('mention')
+  const list = MENTIONS.filter(item => !query || item.key.includes(query) || item.hint.includes(query))
+  if (!list.length) { box.classList.add('hide'); return }
+  box.innerHTML = ''
+  for (const item of list) {
+    const row = document.createElement('div')
+    const icon = document.createElement('span'); icon.textContent = item.icon
+    const label = document.createElement('span'); label.textContent = item.key
+    const hint = document.createElement('small'); hint.textContent = item.hint
+    row.append(icon, label, hint)
+    row.onclick = () => {
+      item.run()
+      $('prompt').value = $('prompt').value.replace(/@[^\s@]*$/u, '')
+      box.classList.add('hide'); save(); renderModes(); $('prompt').focus()
+    }
+    box.append(row)
+  }
+  box.classList.remove('hide')
+}
+
+$('prompt').addEventListener('input', () => {
+  const value = $('prompt').value
+  const match = value.match(/@([^\s@]*)$/u)
+  if (match) showMentions(match[1])
+  else $('mention').classList.add('hide')
+})
+document.addEventListener('click', event => {
+  if (!event.target.closest('#mention') && !event.target.closest('#prompt')) $('mention').classList.add('hide')
+  if (!event.target.closest('#sheet') && !event.target.closest('#pick')) $('sheet').classList.add('hide')
+})
 $('file').onchange = async () => {
   for (const file of [...($('file').files || [])]) {
     const isImage = file.type.startsWith('image/')
@@ -360,7 +466,8 @@ async function send() {
   }
   save(); renderSessions()
 
-  const genIntent = wantsImage(text || '') || (!text && images.length === 0 && sent.length > 0 && false)
+  const genIntent = state.forceImage || wantsImage(text || '')
+  if (state.forceImage) { state.forceImage = false; save(); renderModes() }
   const hasImage = images.length > 0
 
   if (genIntent) return generateImage(session, text || files[0] || '按附件内容生成图片', images)
@@ -376,7 +483,8 @@ async function send() {
     for (const src of images) parts.push({ type: 'image_url', image_url: { url: src } })
     const content = parts.some(p => p.type === 'image_url') || parts.length > 1 ? parts : (text || '（见图）')
     const body = { model: state.chatModel, messages: [...history, { role: 'user', content }], stream: true }
-    if (state.effort) body.reasoning_effort = state.effort
+    const effort = state.think ? 'high' : state.effort
+    if (effort) body.reasoning_effort = effort
     const response = await postJson('/v1/chat/completions', body, state.chatKey)
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
