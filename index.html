@@ -70,6 +70,8 @@
   .mention div { padding:11px 10px; border-radius:10px; display:flex; gap:10px; align-items:center; cursor:pointer; font-size:15px; }
   .mention div:hover, .mention div.on { background:var(--hover); }
   .mention small { margin-left:auto; color:var(--muted); font-size:12px; }
+  .sheetGroup { font-size:12px; color:var(--muted); padding:10px 10px 4px; }
+  .sheet button small { margin-left:auto; color:var(--muted); font-size:12px; }
   .row { display:flex; gap:8px; align-items:flex-end; }
   dialog { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:14px; padding:16px; width:min(92vw,440px); }
   dialog::backdrop { background:#000a; }
@@ -118,10 +120,17 @@
     </div>
   </div>
   <div id="sheet" class="sheet hide">
+    <div class="sheetGroup">附件</div>
     <button data-act="camera">📷 相机</button>
     <button data-act="photo">🖼 照片</button>
     <button data-act="file">📎 文件</button>
-    <button data-act="think">🧠 深入思考（高推理）</button>
+    <div class="sheetGroup">插件</div>
+    <button data-act="draw">🎨 创建图像 <small>绘图模式</small></button>
+    <button data-act="edit">🖌 绘图 / 改图 <small>先加一张图</small></button>
+    <button data-act="think">🧠 深入思考 <small>高推理</small></button>
+    <button data-act="summary">📝 总结这个对话</button>
+    <button data-act="translate">🌐 翻译成英文</button>
+    <button data-act="search">🔍 联网搜索 <small>暂不支持</small></button>
   </div>
   <div id="mention" class="mention hide"></div>
 </section>
@@ -336,9 +345,27 @@ $('sheet').onclick = event => {
   if (!action) return
   $('sheet').classList.add('hide')
   if (action === 'camera') $('camera').click()
-  if (action === 'photo') $('file').click()
-  if (action === 'file') $('file').click()
+  if (action === 'photo' || action === 'file') $('file').click()
   if (action === 'think') { state.think = !state.think; save(); renderModes() }
+  if (action === 'draw') { state.forceImage = true; save(); renderModes(); $('prompt').focus() }
+  if (action === 'edit') {
+    if (!attachments.some(a => a.kind === 'image')) {
+      alert('先点「照片」加一张要改的图，再回来说要改成什么样')
+    } else {
+      state.forceImage = true; save(); renderModes(); $('prompt').focus()
+    }
+  }
+  if (action === 'summary') {
+    $('prompt').value = '请总结上面这段对话的要点，用简洁的条目列出'
+    $('prompt').focus()
+  }
+  if (action === 'translate') {
+    $('prompt').value = '把我最后一条消息翻译成英文，只给出译文'
+    $('prompt').focus()
+  }
+  if (action === 'search') {
+    alert('联网搜索需要搜索服务接口，你的中转只提供对话和生图，所以这条不能用。\n\n替代做法：把网页内容复制过来，或截图发给我看图。')
+  }
 }
 $('camera').onchange = async () => {
   const file = $('camera').files?.[0]
