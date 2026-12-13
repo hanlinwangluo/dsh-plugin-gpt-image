@@ -1,5 +1,4 @@
-// 极简离线壳：静态资源缓存优先，API 请求直接走网络。
-const CACHE = 'gpt-relay-v1'
+// 鏋佺畝绂荤嚎澹筹細闈欐€佽祫婧愮紦瀛樹紭鍏堬紝API 璇锋眰鐩存帴璧扮綉缁溿€?const CACHE = 'gpt-relay-v2'
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.png']
 
 self.addEventListener('install', event => {

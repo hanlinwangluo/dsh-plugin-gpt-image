@@ -14,53 +14,65 @@
 <style>
   :root { color-scheme: dark; --bg:#0f1115; --card:#171a21; --line:#262b36; --text:#e7e9ee; --muted:#98a0b3; --accent:#4d7cff; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { margin:0; font: 15px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100dvh; }
-  header { display:flex; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); }
-  header b { font-size:15px; }
-  header .spacer { flex:1; }
-  select, input, textarea, button { font: inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
-  select { max-width: 46vw; }
+  html, body { height: 100%; }
+  body { margin:0; font: 15px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif; background:var(--bg); color:var(--text); display:flex; height:100dvh; overflow:hidden; }
+  button, select, input, textarea { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-  button.icon { padding:8px 11px; font-size:16px; line-height:1; }
-  main { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
-  .msg { white-space:pre-wrap; word-break:break-word; padding:10px 12px; border-radius:12px; max-width:86%; }
+  button.ghost { background:transparent; border-color:transparent; }
+  #drawer { width:258px; flex:0 0 auto; border-right:1px solid var(--line); background:#12151c; display:flex; flex-direction:column; transition:margin-left .2s ease; }
+  #drawer.hide { margin-left:-258px; }
+  #drawer header { display:flex; gap:8px; align-items:center; padding:10px; border-bottom:1px solid var(--line); }
+  #sessions { flex:1; overflow:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .session { display:flex; gap:6px; align-items:center; padding:9px 10px; border-radius:10px; cursor:pointer; font-size:14px; }
+  .session:hover { background:#1b202a; }
+  .session.on { background:#22304f; }
+  .session span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .session b { font-weight:400; color:var(--muted); }
+  #drawer footer { padding:10px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
+  #main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #topbar { display:flex; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); }
+  #topbar .title { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #topbar .spacer { flex:1; }
+  #log { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .msg { white-space:pre-wrap; word-break:break-word; padding:10px 12px; border-radius:12px; max-width:88%; }
   .user { align-self:flex-end; background:#2b3a63; }
   .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); }
   .msg img { max-width:100%; border-radius:10px; margin-top:8px; display:block; }
   .muted { color:var(--muted); font-size:12px; }
-  footer { border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--bg); }
-  .row { display:flex; gap:8px; align-items:flex-end; }
-  textarea { flex:1; resize:none; height:56px; }
-  .bar { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
   .err { color:#ff8a8a; border:1px solid #5a2a2a; background:#28161a; }
-  #thumbBox { display:none; align-items:center; gap:8px; margin-bottom:8px; }
-  #thumbBox.on { display:flex; }
-  #thumb { width:52px; height:52px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
+  #composer { border-top:1px solid var(--line); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  #chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  .chip { display:flex; gap:6px; align-items:center; background:#1b202a; border:1px solid var(--line); border-radius:10px; padding:4px 8px; font-size:12px; max-width:100%; }
+  .chip img { width:34px; height:34px; object-fit:cover; border-radius:6px; }
+  .chip button { border:none; background:transparent; padding:0 2px; cursor:pointer; color:var(--muted); }
+  .row { display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; resize:none; height:54px; }
+  .bar { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
   dialog { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:14px; padding:16px; width:min(92vw,440px); }
   dialog::backdrop { background:#000a; }
   dialog label { display:block; margin:10px 0 4px; font-size:13px; color:var(--muted); }
   dialog input { width:100%; }
+  @media (max-width: 720px) {
+    #drawer { position:fixed; inset:0 auto 0 0; z-index:20; box-shadow:0 0 30px #000a; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <b>GPT 中转</b>
-  <span class="spacer"></span>
-  <button id="cfg">设置</button>
-  <button id="clear">清空</button>
-</header>
-<main id="log"></main>
-<footer>
-  <div id="thumbBox"><img id="thumb" alt="待发送图片"><span class="muted">图片已附加</span><button id="dropImg" class="icon">✕</button></div>
-  <div class="row">
-    <button id="pick" class="icon" title="添加图片">🖼</button>
-    <textarea id="prompt" placeholder="输入消息；有图片时点「生图」就是图生图"></textarea>
-    <button class="primary" id="send">发送</button>
-  </div>
-  <div class="bar">
-    <button id="img">生图</button>
-    <select id="size" title="尺寸"><option>1024x1024</option><option>1536x1024</option><option>1024x1536</option></select>
-    <select id="model" title="对话模型"></select>
+<aside id="drawer">
+  <header><b>会话</b><span style="flex:1"></span><button id="newChat" class="primary" style="padding:6px 10px">＋ 新会话</button></header>
+  <div id="sessions"></div>
+  <footer>
+    <button id="cfg">设置</button>
+    <div class="muted" id="usage"></div>
+  </footer>
+</aside>
+
+<section id="main">
+  <div id="topbar">
+    <button id="toggle" class="ghost">☰</button>
+    <div class="title" id="title">新会话</div>
+    <span class="spacer"></span>
+    <select id="model" title="对话模型" style="max-width:42vw"></select>
     <select id="effort" title="推理强度">
       <option value="">推理：默认</option>
       <option value="low">推理：低</option>
@@ -68,18 +80,26 @@
       <option value="high">推理：高</option>
     </select>
   </div>
-  <div class="muted" id="hint" style="margin-top:6px"></div>
-</footer>
-<input id="file" type="file" accept="image/*" hidden>
+  <main id="log"></main>
+  <div id="composer">
+    <div id="chips"></div>
+    <div class="row">
+      <button id="pick" title="添加图片或文件">＋</button>
+      <textarea id="prompt" placeholder="说点什么；说「画一张横版海报」会直接出图"></textarea>
+      <button class="primary" id="send">发送</button>
+    </div>
+  </div>
+</section>
+<input id="file" type="file" multiple hidden>
 
 <dialog id="settings">
   <h3 style="margin:0 0 4px">设置</h3>
   <label>API 地址</label>
   <input id="base" placeholder="https://ai.stjapi.com">
   <label>对话密钥</label>
-  <input id="chatKey" type="password" placeholder="sk-...（聊天用的 key）">
+  <input id="chatKey" type="password" placeholder="sk-...">
   <label>生图密钥（留空则用对话密钥）</label>
-  <input id="imageKey" type="password" placeholder="sk-...（生图用的 key，可留空）">
+  <input id="imageKey" type="password" placeholder="sk-...">
   <label>对话模型</label>
   <input id="chatModel" placeholder="gpt-5.6-terra">
   <label>生图模型</label>
@@ -93,8 +113,10 @@
 </dialog>
 
 <script>
-const LS = 'gpt-relay-mobile-v1'
-const stored = JSON.parse(localStorage.getItem(LS) || '{}')
+const LS = 'gpt-relay-mobile-v2'
+const uid = () => Math.random().toString(36).slice(2, 10)
+const stored = JSON.parse(localStorage.getItem(LS) || localStorage.getItem('gpt-relay-mobile-v1') || '{}')
+
 const state = Object.assign({
   base: 'https://ai.stjapi.com',
   chatKey: '',
@@ -103,16 +125,20 @@ const state = Object.assign({
   imgModel: 'gpt-image-2.6-flare',
   effort: '',
   models: [],
-  messages: []
+  sessions: [],
+  currentId: ''
 }, stored)
 if (!state.chatKey && stored.key) state.chatKey = stored.key
 if (!state.imageKey && stored.key) state.imageKey = stored.key
 delete state.key
+if (!state.sessions.length) state.sessions = [{ id: uid(), title: '新会话', created: Date.now(), messages: [] }]
+if (!state.currentId || !state.sessions.some(s => s.id === state.currentId)) state.currentId = state.sessions[0].id
 
-let pendingImage = null  // { dataUrl, name }
+let attachments = []
 const $ = id => document.getElementById(id)
 const log = $('log')
-const save = () => localStorage.setItem(LS, JSON.stringify({ ...state, messages: state.messages }))
+const save = () => localStorage.setItem(LS, JSON.stringify(state))
+const current = () => state.sessions.find(s => s.id === state.currentId)
 
 function bubble(text, cls) {
   const div = document.createElement('div')
@@ -123,19 +149,58 @@ function bubble(text, cls) {
   return div
 }
 
-function render() {
-  log.innerHTML = ''
-  if (state.messages.length === 0) {
-    bubble('点右上角「设置」填地址和密钥。之后可以直接聊天、发图提问，或点「🖼」选图后点「生图」做图生图。', 'bot muted')
+function renderSessions() {
+  const box = $('sessions')
+  box.innerHTML = ''
+  for (const session of [...state.sessions].sort((a, b) => b.created - a.created)) {
+    const row = document.createElement('div')
+    row.className = 'session' + (session.id === state.currentId ? ' on' : '')
+    const label = document.createElement('span')
+    label.textContent = session.title || '新会话'
+    const del = document.createElement('b')
+    del.textContent = '×'
+    del.style.cursor = 'pointer'
+    del.onclick = event => {
+      event.stopPropagation()
+      state.sessions = state.sessions.filter(s => s.id !== session.id)
+      if (!state.sessions.length) state.sessions = [{ id: uid(), title: '新会话', created: Date.now(), messages: [] }]
+      if (!state.sessions.some(s => s.id === state.currentId)) state.currentId = state.sessions[0].id
+      save(); renderSessions(); render()
+    }
+    row.onclick = () => { state.currentId = session.id; save(); renderSessions(); render() }
+    row.append(label, del)
+    box.append(row)
   }
-  for (const m of state.messages) {
-    if (!m.content && !m.image) continue
+}
+
+function render() {
+  const session = current()
+  $('title').textContent = session.title || '新会话'
+  log.innerHTML = ''
+  if (!session.messages.length) {
+    bubble('直接聊天；说「画一张横版海报：…」会按横版出图；也可以先点「＋」加图片或文件。', 'bot muted')
+  }
+  for (const m of session.messages) {
     const div = bubble(m.content || '', m.role === 'user' ? 'user' : 'bot')
-    if (m.image) {
+    if (m.files && m.files.length) {
+      const note = document.createElement('div')
+      note.className = 'muted'
+      note.textContent = '附件：' + m.files.join('、')
+      div.append(note)
+    }
+    for (const src of m.images || []) {
       const img = document.createElement('img')
-      img.src = m.image
+      img.src = src
       div.append(img)
-      if (m.content) div.firstChild.textContent = m.content
+      if (m.role === 'assistant') {
+        const link = document.createElement('a')
+        link.href = src
+        link.download = 'gpt-image.png'
+        link.textContent = '保存图片'
+        link.className = 'muted'
+        link.style.cssText = 'display:inline-block;margin-top:6px'
+        div.append(link)
+      }
     }
   }
 }
@@ -144,37 +209,52 @@ function fail(where, error) {
   bubble(`${where}失败：${error.status ? 'HTTP ' + error.status : '网络错误'}\n${(error.body || error.message || '').slice(0, 400)}`, 'bot err')
 }
 
-function auth(key) { return { authorization: 'Bearer ' + key } }
-function normBase() { return state.base.replace(/\/+$/, '') }
+const normBase = () => state.base.replace(/\/+$/, '')
+const auth = key => ({ authorization: 'Bearer ' + key })
 
 async function postJson(path, body, key) {
   const response = await fetch(normBase() + path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...auth(key) },
-    body: JSON.stringify(body)
+    method: 'POST', headers: { 'content-type': 'application/json', ...auth(key) }, body: JSON.stringify(body)
   })
   if (!response.ok) throw { status: response.status, body: await response.text() }
   return response
 }
 
-async function postForm(path, form, key) {
-  const response = await fetch(normBase() + path, { method: 'POST', headers: auth(key), body: form })
-  if (!response.ok) throw { status: response.status, body: await response.text() }
-  return response
+// ---------------- 意图与尺寸判断 ----------------
+const IMAGE_INTENT = /(生成|画一|画个|画张|绘制|出图|生图|做一张|做张|来一张|来张|帮我画|重绘|改图|修图|换背景|换风格|抠图|生成图片|海报|插画|封面图|壁纸|头像|logo|图标|表情包)/i
+const QUESTION = /(什么|谁|哪|怎么|为什么|描述|看看|看一下|分析|识别|读一下|总结|翻译|解释|这张图)/i
+
+function wantsImage(text) {
+  const hasIntent = IMAGE_INTENT.test(text)
+  const askOnly = QUESTION.test(text.replace(IMAGE_INTENT, '')) && !/(生成|画一|画个|画张|出图|生图|做一张|来一张|改图|换背景|重绘)/i.test(text)
+  return hasIntent && !askOnly
 }
 
+function sizeFor(text) {
+  if (/(竖版|竖屏|竖构图|9:16|手机海报|手机壁纸|长图)/i.test(text)) return '1024x1536'
+  if (/(横版|横屏|横构图|16:9|宽屏|电脑壁纸|横幅|banner)/i.test(text)) return '1536x1024'
+  if (/(方图|1:1|正方形|头像|icon|logo|图标)/i.test(text)) return '1024x1024'
+  return '1024x1024'
+}
+
+function titleFrom(text) {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  return clean.length > 18 ? clean.slice(0, 18) + '…' : clean || '新会话'
+}
+
+// ---------------- 模型列表 ----------------
 async function loadModels() {
   try {
     const response = await fetch(normBase() + '/v1/models', { headers: auth(state.chatKey || state.imageKey) })
     if (!response.ok) return
     const json = await response.json()
-    const ids = (json.data || []).map(item => item.id).filter(id => typeof id === 'string' && !/image|dall-e/i.test(id))
+    const ids = (json.data || []).map(item => item.id).filter(id => typeof id === 'string' && !/image|dall-e|tts|whisper/i.test(id))
     if (ids.length) { state.models = ids.sort(); save(); fillModels() }
   } catch {}
 }
 
 function fillModels() {
-  const list = state.models.length ? state.models : [state.chatModel]
+  const list = state.models.length ? [...state.models] : []
   if (!list.includes(state.chatModel)) list.unshift(state.chatModel)
   const select = $('model')
   select.innerHTML = ''
@@ -187,37 +267,100 @@ function fillModels() {
   }
 }
 
+// ---------------- 附件 ----------------
+const TEXTY = /\.(txt|md|markdown|json|csv|tsv|log|yml|yaml|js|mjs|cjs|ts|tsx|jsx|html|css|xml|py|java|go|rs|sql|ini|conf)$/i
+
+function addChip(item) {
+  const chip = document.createElement('div')
+  chip.className = 'chip'
+  if (item.kind === 'image') {
+    const img = document.createElement('img')
+    img.src = item.dataUrl
+    chip.append(img)
+  }
+  const name = document.createElement('span')
+  name.textContent = item.name
+  name.style.maxWidth = '44vw'
+  name.style.overflow = 'hidden'
+  name.style.textOverflow = 'ellipsis'
+  name.style.whiteSpace = 'nowrap'
+  const del = document.createElement('button')
+  del.textContent = '×'
+  del.onclick = () => {
+    attachments = attachments.filter(a => a !== item)
+    chip.remove()
+  }
+  chip.append(name, del)
+  $('chips').append(chip)
+}
+
+$('pick').onclick = () => $('file').click()
+$('file').onchange = async () => {
+  for (const file of [...($('file').files || [])]) {
+    const isImage = file.type.startsWith('image/')
+    const item = { kind: isImage ? 'image' : 'file', name: file.name, size: file.size }
+    if (isImage) {
+      item.dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+    } else if (TEXTY.test(file.name) || file.type.startsWith('text/')) {
+      item.text = await file.text()
+    }
+    attachments.push(item)
+    addChip(item)
+  }
+  $('file').value = ''
+}
+
+// ---------------- 发送 ----------------
 async function send() {
   const text = $('prompt').value.trim()
-  if (!text && !pendingImage) return
-  if (!state.chatKey) { bubble('还没填对话密钥：点右上角「设置」。', 'bot err'); return }
-  $('prompt').value = ''
-  const image = pendingImage ? pendingImage.dataUrl : null
-  clearImage()
+  if (!text && !attachments.length) return
+  const session = current()
+  const files = attachments.map(a => a.name)
+  const images = attachments.filter(a => a.kind === 'image').map(a => a.dataUrl)
+  const fileText = attachments.filter(a => a.text).map(a => `【文件 ${a.name}】\n${a.text.slice(0, 12000)}`).join('\n\n')
 
-  const payload = image
-    ? [{ type: 'text', text: text || '看看这张图' }, { type: 'image_url', image_url: { url: image } }]
-    : text
-  state.messages.push({ role: 'user', content: text, image })
-  bubble(text || '（图片）', 'user')
-  if (image) {
+  $('prompt').value = ''
+  $('chips').innerHTML = ''
+  const sent = attachments
+  attachments = []
+
+  session.messages.push({ role: 'user', content: text, files, images })
+  if (session.title === '新会话' || !session.title) session.title = titleFrom(text || files[0] || '图片')
+  bubble(text || '（附件）', 'user')
+  if (files.length) {
+    const note = document.createElement('div')
+    note.className = 'muted'
+    note.textContent = '附件：' + files.join('、')
+    log.lastChild.append(note)
+  }
+  for (const src of images) {
     const img = document.createElement('img')
-    img.src = image
+    img.src = src
     log.lastChild.append(img)
   }
-  save()
+  save(); renderSessions()
 
+  const genIntent = wantsImage(text || '') || (!text && images.length === 0 && sent.length > 0 && false)
+  const hasImage = images.length > 0
+
+  if (genIntent) return generateImage(session, text || files[0] || '按附件内容生成图片', images)
+
+  // ---- 纯对话 ----
   const out = bubble('…', 'bot')
   let acc = ''
   try {
-    const body = {
-      model: state.chatModel,
-      messages: [
-        ...state.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
-        { role: 'user', content: payload }
-      ],
-      stream: true
-    }
+    const history = session.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content || '（图片）' }))
+    const parts = []
+    if (text) parts.push({ type: 'text', text })
+    if (fileText) parts.push({ type: 'text', text: fileText })
+    for (const src of images) parts.push({ type: 'image_url', image_url: { url: src } })
+    const content = parts.some(p => p.type === 'image_url') || parts.length > 1 ? parts : (text || '（见图）')
+    const body = { model: state.chatModel, messages: [...history, { role: 'user', content }], stream: true }
     if (state.effort) body.reasoning_effort = state.effort
     const response = await postJson('/v1/chat/completions', body, state.chatKey)
     const reader = response.body.getReader()
@@ -242,7 +385,7 @@ async function send() {
     }
     if (!acc) acc = '(空回复)'
     out.textContent = acc
-    state.messages.push({ role: 'assistant', content: acc })
+    session.messages.push({ role: 'assistant', content: acc })
     save()
   } catch (error) {
     out.remove()
@@ -250,89 +393,76 @@ async function send() {
   }
 }
 
-function showImage(src, prompt) {
-  const out = bubble(prompt || '已生成', 'bot')
-  const img = document.createElement('img')
-  img.src = src
-  out.append(img)
-  const link = document.createElement('a')
-  link.href = src
-  link.download = 'gpt-image.png'
-  link.textContent = '保存图片'
-  link.className = 'muted'
-  link.style.cssText = 'display:inline-block;margin-top:8px'
-  out.append(document.createElement('br'), link)
-  state.messages.push({ role: 'assistant', content: '🖼 ' + (prompt || ''), image: src.startsWith('data:') ? undefined : src })
-  save()
-  log.scrollTop = log.scrollHeight
-}
-
-async function generate() {
-  const prompt = $('prompt').value.trim()
-  if (!prompt) { bubble('先在输入框写生图提示词。', 'bot err'); return }
+// ---------------- 生图 / 图生图 ----------------
+async function generateImage(session, prompt, images) {
   const key = state.imageKey || state.chatKey
   if (!key) { bubble('还没填生图密钥：点右上角「设置」。', 'bot err'); return }
-  const size = $('size').value
-  const editing = Boolean(pendingImage)
-  bubble((editing ? '图生图：' : '生图中：') + prompt, 'user')
-  const out = bubble(editing ? '正在改图，通常 20–60 秒…' : '生成中，通常 20–60 秒…', 'bot muted')
+  const size = sizeFor(prompt)
+  const editing = images.length > 0
+  const out = bubble(editing ? '正在按你的要求改图…' : `正在生成（${size}）…`, 'bot muted')
   try {
     let json
     if (editing) {
-      const blob = await (await fetch(pendingImage.dataUrl)).blob()
       const form = new FormData()
       form.append('model', state.imgModel)
       form.append('prompt', prompt)
       form.append('size', size)
       form.append('response_format', 'b64_json')
-      form.append('image', blob, pendingImage.name || 'source.png')
-      json = await (await postForm('/v1/images/edits', form, key)).json()
+      const main = images[0]
+      const blob = await (await fetch(main)).blob()
+      form.append('image', blob, 'source.png')
+      const response = await fetch(normBase() + '/v1/images/edits', { method: 'POST', headers: auth(key), body: form })
+      if (!response.ok) throw { status: response.status, body: await response.text() }
+      json = await response.json()
     } else {
       json = await (await postJson('/v1/images/generations', {
         model: state.imgModel, prompt, size, n: 1, response_format: 'b64_json'
       }, key)).json()
     }
     const item = json?.data?.[0]
-    if (!item) throw { status: 200, body: JSON.stringify(json).slice(0, 400) }
+    if (!item) throw { status: 200, body: JSON.stringify(json).slice(0, 300) }
     const src = item.b64_json ? 'data:image/png;base64,' + item.b64_json : item.url
     out.remove()
-    clearImage()
-    showImage(src, prompt)
+    const div = bubble(prompt, 'bot')
+    const img = document.createElement('img')
+    img.src = src
+    div.append(img)
+    const link = document.createElement('a')
+    link.href = src
+    link.download = 'gpt-image.png'
+    link.textContent = '保存图片'
+    link.className = 'muted'
+    link.style.cssText = 'display:inline-block;margin-top:6px'
+    div.append(link)
+    session.messages.push({ role: 'assistant', content: prompt, images: [src] })
+    save()
+    log.scrollTop = log.scrollHeight
   } catch (error) {
     out.remove()
     fail(editing ? '图生图' : '生图', error)
   }
 }
 
-function clearImage() {
-  pendingImage = null
-  $('thumbBox').classList.remove('on')
-  $('file').value = ''
-}
-$('pick').onclick = () => $('file').click()
-$('file').onchange = async () => {
-  const file = $('file').files?.[0]
-  if (!file) return
-  const dataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-  pendingImage = { dataUrl, name: file.name }
-  $('thumb').src = dataUrl
-  $('thumbBox').classList.add('on')
-}
-$('dropImg').onclick = clearImage
+// ---------------- 交互绑定 ----------------
 $('send').onclick = send
-$('img').onclick = generate
-$('clear').onclick = () => { state.messages = []; save(); render() }
-$('model').onchange = () => { state.chatModel = $('model').value; save(); hintText() }
-$('effort').onchange = () => { state.effort = $('effort').value; save(); hintText() }
+$('prompt').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send() }
+})
+$('newChat').onclick = () => {
+  const session = { id: uid(), title: '新会话', created: Date.now(), messages: [] }
+  state.sessions.push(session)
+  state.currentId = session.id
+  save(); renderSessions(); render()
+  if (window.innerWidth <= 720) $('drawer').classList.add('hide')
+}
+$('toggle').onclick = () => $('drawer').classList.toggle('hide')
+$('model').onchange = () => { state.chatModel = $('model').value; save(); updateUsage() }
+$('effort').onchange = () => { state.effort = $('effort').value; save(); updateUsage() }
 
-function hintText() {
+function updateUsage() {
+  const session = current()
   const effort = state.effort ? '推理 ' + state.effort : '推理 默认'
-  $('hint').textContent = `${state.chatModel} · ${effort} · 生图 ${state.imgModel}`
+  $('usage').textContent = `${state.chatModel} · ${effort} · 生图 ${state.imgModel}（尺寸自动）\n会话 ${state.sessions.length} 个 · 消息 ${session.messages.length} 条`
 }
 
 const dialog = $('settings')
@@ -351,10 +481,7 @@ $('save').onclick = async () => {
   state.imageKey = $('imageKey').value.trim()
   state.chatModel = $('chatModel').value.trim() || 'gpt-5.6-terra'
   state.imgModel = $('imgModel').value.trim() || 'gpt-image-2.6-flare'
-  save()
-  dialog.close()
-  fillModels()
-  hintText()
+  save(); dialog.close(); fillModels(); updateUsage()
   await loadModels()
 }
 
@@ -373,26 +500,22 @@ $('test').onclick = async () => {
         body: init.body ? JSON.stringify(init.body) : undefined
       })
       const text = await response.text()
-      lines.push(`${label}：${response.ok ? '✅ 成功' : 'HTTP ' + response.status}\n${text.slice(0, 160)}`)
+      lines.push(`${label}：${response.ok ? '✅ 成功' : 'HTTP ' + response.status}\n${text.slice(0, 150)}`)
     } catch (error) {
       lines.push(`${label}：❌ 网络失败 ${error.message}`)
     }
   }
-  await probe('对话密钥', '/v1/chat/completions', {
-    body: { model: chatModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 8 }
-  }, chatKey)
+  await probe('对话密钥', '/v1/chat/completions', { body: { model: chatModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 8 } }, chatKey)
   await probe('生图密钥', '/v1/models', { method: 'GET' }, imageKey)
   alert(lines.join('\n\n'))
 }
 
 fillModels()
-hintText()
 $('effort').value = state.effort || ''
-render()
+if (window.innerWidth <= 720) $('drawer').classList.add('hide')
+renderSessions(); render(); updateUsage()
 if (state.chatKey || state.imageKey) loadModels()
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {})
-}
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {})
 </script>
 </body>
 </html>
