@@ -55,8 +55,10 @@
   <h3 style="margin:0 0 4px">设置</h3>
   <label>API 地址</label>
   <input id="base" placeholder="https://ai.stjapi.com">
-  <label>API 密钥</label>
-  <input id="key" type="password" placeholder="sk-...">
+  <label>对话密钥</label>
+  <input id="chatKey" type="password" placeholder="sk-...（聊天用的 key）">
+  <label>生图密钥（留空则用对话密钥）</label>
+  <input id="imageKey" type="password" placeholder="sk-...（生图用的 key，可留空）">
   <label>对话模型</label>
   <input id="chatModel" placeholder="gpt-5.6-terra">
   <label>生图模型</label>
@@ -71,13 +73,19 @@
 
 <script>
 const LS = 'gpt-relay-mobile-v1'
+const stored = JSON.parse(localStorage.getItem(LS) || '{}')
 const state = Object.assign({
   base: 'https://ai.stjapi.com',
-  key: '',
+  chatKey: '',
+  imageKey: '',
   chatModel: 'gpt-5.6-terra',
   imgModel: 'gpt-image-2.6-flare',
   messages: []
-}, JSON.parse(localStorage.getItem(LS) || '{}'))
+}, stored)
+// 旧版本只有一个 key 字段，迁移过来当对话密钥
+if (!state.chatKey && stored.key) state.chatKey = stored.key
+if (!state.imageKey && stored.key) state.imageKey = stored.key
+delete state.key
 
 const save = () => localStorage.setItem(LS, JSON.stringify(state))
 const $ = id => document.getElementById(id)
@@ -108,11 +116,11 @@ function fail(where, status, body) {
   bubble(text, 'bot err')
 }
 
-async function api(path, body, stream) {
+async function api(path, body, stream, key) {
   const url = state.base.replace(/\/+$/, '') + path
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + state.key },
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
     body: JSON.stringify(body)
   })
   if (!response.ok) throw Object.assign(new Error('http'), { status: response.status, body: await response.text() })
@@ -122,7 +130,7 @@ async function api(path, body, stream) {
 async function send() {
   const text = $('prompt').value.trim()
   if (!text) return
-  if (!state.key) { bubble('还没填密钥：点右上角「设置」。', 'bot err'); return }
+  if (!state.chatKey) { bubble('还没填对话密钥：点右上角「设置」。', 'bot err'); return }
   $('prompt').value = ''
   state.messages.push({ role: 'user', content: text })
   bubble(text, 'user')
@@ -134,7 +142,7 @@ async function send() {
       model: state.chatModel,
       messages: state.messages,
       stream: true
-    }, true)
+    }, true, state.chatKey)
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
@@ -168,14 +176,14 @@ async function send() {
 async function generate() {
   const prompt = $('prompt').value.trim()
   if (!prompt) { bubble('先在上面的输入框写生图提示词。', 'bot err'); return }
-  if (!state.key) { bubble('还没填密钥：点右上角「设置」。', 'bot err'); return }
+  if (!state.chatKey && !state.imageKey) { bubble('还没填密钥：点右上角「设置」。', 'bot err'); return }
   const size = $('size').value
   bubble('生图中：' + prompt, 'user')
   const out = bubble('生成中，通常 20–60 秒…', 'bot muted')
   try {
     const json = await api('/v1/images/generations', {
       model: state.imgModel, prompt, size, n: 1, response_format: 'b64_json'
-    })
+    }, false, state.imageKey || state.chatKey)
     const item = json?.data?.[0]
     if (!item) throw Object.assign(new Error('empty'), { status: 200, body: JSON.stringify(json).slice(0, 400) })
     const src = item.b64_json ? 'data:image/png;base64,' + item.b64_json : item.url
@@ -208,7 +216,8 @@ $('clear').onclick = () => { state.messages = []; save(); render() }
 const dialog = $('settings')
 $('cfg').onclick = () => {
   $('base').value = state.base
-  $('key').value = state.key
+  $('chatKey').value = state.chatKey
+  $('imageKey').value = state.imageKey
   $('chatModel').value = state.chatModel
   $('imgModel').value = state.imgModel
   dialog.showModal()
@@ -216,7 +225,8 @@ $('cfg').onclick = () => {
 $('cancel').onclick = () => dialog.close()
 $('save').onclick = () => {
   state.base = $('base').value.trim() || 'https://ai.stjapi.com'
-  state.key = $('key').value.trim()
+  state.chatKey = $('chatKey').value.trim()
+  state.imageKey = $('imageKey').value.trim()
   state.chatModel = $('chatModel').value.trim() || 'gpt-5.6-terra'
   state.imgModel = $('imgModel').value.trim() || 'gpt-image-2.6-flare'
   save()
@@ -225,18 +235,30 @@ $('save').onclick = () => {
 }
 $('test').onclick = async () => {
   const base = ($('base').value.trim() || 'https://ai.stjapi.com').replace(/\/+$/, '')
-  const key = $('key').value.trim()
-  try {
-    const response = await fetch(base + '/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-      body: JSON.stringify({ model: $('chatModel').value.trim() || 'gpt-5.6-terra', messages: [{ role: 'user', content: 'ping' }], max_tokens: 8 })
-    })
-    const text = await response.text()
-    alert(response.ok ? '连接成功 ✅\n' + text.slice(0, 200) : `HTTP ${response.status}\n` + text.slice(0, 300))
-  } catch (error) {
-    alert('网络失败 ❌\n' + error.message + '\n（地址或网络问题）')
+  const chatKey = $('chatKey').value.trim()
+  const imageKey = $('imageKey').value.trim() || chatKey
+  const chatModel = $('chatModel').value.trim() || 'gpt-5.6-terra'
+  const lines = []
+  const probe = async (label, path, init, key) => {
+    if (!key) { lines.push(`${label}：未填密钥`); return }
+    try {
+      const response = await fetch(base + path, {
+        method: init.method || 'POST',
+        headers: { authorization: 'Bearer ' + key, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+        body: init.body ? JSON.stringify(init.body) : undefined
+      })
+      const text = await response.text()
+      lines.push(`${label}：${response.ok ? '✅ 成功' : 'HTTP ' + response.status}\n${text.slice(0, 180)}`)
+    } catch (error) {
+      lines.push(`${label}：❌ 网络失败 ${error.message}`)
+    }
   }
+  await probe('对话密钥', '/v1/chat/completions', {
+    body: { model: chatModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 8 }
+  }, chatKey)
+  // 生图密钥只用 /v1/models 校验有效性，避免真的生成一张图花额度
+  await probe('生图密钥', '/v1/models', { method: 'GET' }, imageKey)
+  alert(lines.join('\n\n'))
 }
 
 render()
