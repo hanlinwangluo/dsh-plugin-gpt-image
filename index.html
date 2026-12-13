@@ -95,7 +95,7 @@
   <footer>
     <button id="cfg">设置</button>
     <button id="account">账号 / 云端</button>
-    <div class="muted" id="usage"></div><div class="muted" id="build"></div>
+    <div class="muted" id="usage" style="display:none"></div><div class="muted" id="build" style="display:none"></div>
   </footer>
 </aside>
 
@@ -143,6 +143,7 @@
 <dialog id="loginDialog">
   <h3 style="margin:0 0 4px">登录云端</h3>
   <div class="muted" style="margin-bottom:6px">必须登录账号或使用 API 密钥才能开始对话；会话与设置会同步到你的服务</div>
+  <div class="muted" id="entryNote" style="margin-bottom:6px;color:#d33"></div>
   <label>邮箱</label>
   <input id="loginEmail" type="email" placeholder="you@example.com">
   <label>密码（至少 6 位）</label>
@@ -196,16 +197,13 @@
 
 <dialog id="settings">
   <h3 style="margin:0 0 4px">设置</h3>
-  <label>API 地址</label>
+  <label>中转站接口</label>
   <input id="base" placeholder="https://ai.stjapi.com">
-  <label>对话密钥</label>
+  <label>API 密钥</label>
   <input id="chatKey" type="password" placeholder="sk-...">
-  <label>生图密钥（留空则用对话密钥）</label>
-  <input id="imageKey" type="password" placeholder="sk-...">
-  <label>对话模型</label>
-  <input id="chatModel" placeholder="gpt-5.6-terra">
-  <label>生图模型</label>
-  <input id="imgModel" placeholder="gpt-image-2.6-flare">
+  <input id="imageKey" type="hidden">
+  <input id="chatModel" type="hidden">
+  <input id="imgModel" type="hidden">
   <div class="bar" style="margin-top:16px">
     <button class="primary" id="save">保存</button>
     <button id="cancel">取消</button>
@@ -704,32 +702,51 @@ async function send() {
 }
 
 // ---------------- 生图 / 图生图 ----------------
+function imageModelCandidates() {
+  const preferred = ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.5', 'gpt-image-2', 'gpt-image-1', 'dall-e-3']
+  const advertised = (state.models || []).filter(id => /image|dall-e/i.test(id))
+  const ordered = [...preferred.filter(id => !advertised.length || advertised.includes(id)), ...advertised]
+  return [...new Set(ordered.length ? ordered : preferred)]
+}
+
 async function generateImage(session, prompt, images) {
   if (keyMode()) return imageViaKey(session, prompt, images)
   const key = state.imageKey || state.chatKey
   if (!key) { bubble('还没填生图密钥：点右上角「设置」。', 'bot err'); return }
   const size = sizeFor(prompt)
   const editing = images.length > 0
+  const candidates = imageModelCandidates()
+  state.imgModel = candidates[0]
   const out = bubble(editing ? '正在按你的要求改图…' : `正在生成（${size}）…`, 'bot muted')
   try {
-    let json
-    if (editing) {
-      const form = new FormData()
-      form.append('model', state.imgModel)
-      form.append('prompt', prompt)
-      form.append('size', size)
-      form.append('response_format', 'b64_json')
-      const main = images[0]
-      const blob = await (await fetch(main)).blob()
-      form.append('image', blob, 'source.png')
-      const response = await fetch(normBase() + '/v1/images/edits', { method: 'POST', headers: auth(key), body: form })
-      if (!response.ok) throw { status: response.status, body: await response.text() }
-      json = await response.json()
-    } else {
-      json = await (await postJson('/v1/images/generations', {
-        model: state.imgModel, prompt, size, n: 1, response_format: 'b64_json'
-      }, key)).json()
+    let json = null
+    let lastError = null
+    for (const model of candidates) {
+      try {
+        if (editing) {
+          const form = new FormData()
+          form.append('model', model)
+          form.append('prompt', prompt)
+          form.append('size', size)
+          form.append('response_format', 'b64_json')
+          const blob = await (await fetch(images[0])).blob()
+          form.append('image', blob, 'source.png')
+          const response = await fetch(normBase() + '/v1/images/edits', { method: 'POST', headers: auth(key), body: form })
+          if (!response.ok) throw { status: response.status, body: await response.text(), model }
+          json = await response.json()
+        } else {
+          json = await (await postJson('/v1/images/generations', {
+            model, prompt, size, n: 1, response_format: 'b64_json'
+          }, key)).json()
+        }
+        state.imgModel = model
+        break
+      } catch (error) {
+        lastError = error
+        json = null
+      }
     }
+    if (!json) throw lastError ?? { status: 0, body: '没有可用的生图模型' }
     const item = json?.data?.[0]
     if (!item) throw { status: 200, body: JSON.stringify(json).slice(0, 300) }
     const src = item.b64_json ? 'data:image/png;base64,' + item.b64_json : item.url
@@ -791,9 +808,8 @@ $('cancel').onclick = () => dialog.close()
 $('save').onclick = async () => {
   state.base = $('base').value.trim() || 'https://ai.stjapi.com'
   state.chatKey = $('chatKey').value.trim()
-  state.imageKey = $('imageKey').value.trim()
-  state.chatModel = $('chatModel').value.trim() || 'gpt-5.6-terra'
-  state.imgModel = $('imgModel').value.trim() || 'gpt-image-2.6-flare'
+  state.imageKey = state.chatKey
+  if (!$('model').value) state.chatModel = state.chatModel || 'gpt-5.6-terra'
   save(); dialog.close(); fillModels(); updateUsage()
   await loadModels()
 }
@@ -801,8 +817,8 @@ $('save').onclick = async () => {
 $('test').onclick = async () => {
   const base = ($('base').value.trim() || 'https://ai.stjapi.com').replace(/\/+$/, '')
   const chatKey = $('chatKey').value.trim()
-  const imageKey = $('imageKey').value.trim() || chatKey
-  const chatModel = $('chatModel').value.trim() || 'gpt-5.6-terra'
+  const imageKey = chatKey
+  const chatModel = state.chatModel || 'gpt-5.6-terra'
   const lines = []
   const probe = async (label, path, init, key) => {
     if (!key) { lines.push(`${label}：未填密钥`); return }
@@ -876,12 +892,18 @@ async function imageViaKey(session, prompt, images) {
   const size = sizeFor(prompt)
   const out = bubble(images.length ? '正在按你的要求改图…' : `正在生成（${size}）…`, 'bot muted')
   try {
-    const json = await keyApi('/api/v1/image', {
-      prompt,
-      size,
-      model: state.imgModel,
-      imageBase64: images[0] ?? null,
-    })
+    let json = null
+    let lastError = null
+    for (const model of imageModelCandidates()) {
+      try {
+        json = await keyApi('/api/v1/image', { prompt, size, model, imageBase64: images[0] ?? null })
+        state.imgModel = model
+        break
+      } catch (error) {
+        lastError = error
+      }
+    }
+    if (!json) throw lastError ?? { status: 0, body: '没有可用的生图模型' }
     const src = json.b64_json ? 'data:image/png;base64,' + json.b64_json : json.url
     out.remove()
     const div = bubble(prompt, 'bot')
@@ -1063,13 +1085,19 @@ function renderAccount(me) {
 
 function openEntry() {
   const dialog = $('loginDialog')
+  const note = $('entryNote')
+  if (note) {
+    note.textContent = cloudEnabled()
+      ? ''
+      : '当前地址没有云端服务，请用 http://192.168.1.156:8787/ 打开后再登录或注册。'
+  }
   if (!dialog.open) dialog.showModal()
   setTimeout(() => { try { $('loginEmail').focus() } catch {} }, 60)
 }
 
 async function cloudStart() {
-  if (!cloudEnabled()) return
   if (!CLOUD.token && !CLOUD.apiKey) { openEntry(); return }
+  if (!cloudEnabled()) return
   try {
     const me = await cloudRefreshMe()
     await cloudPull()
@@ -1077,7 +1105,7 @@ async function cloudStart() {
   } catch {
     CLOUD.token = ''
     localStorage.removeItem('gpt-cloud-token')
-    $('loginDialog').showModal()
+    openEntry()
   }
 }
 
