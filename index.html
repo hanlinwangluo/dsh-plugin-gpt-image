@@ -965,7 +965,10 @@ async function cloudApi(path, { method = 'GET', body } = {}) {
 }
 
 function cloudEnabled() {
-  return location.port === '8787' || location.search.includes('cloud=1')
+  // 只要由本地服务（非 github.io 静态页）提供，就认为有云端接口
+  if (location.search.includes('cloud=1')) return true
+  if (!location.protocol.startsWith('http')) return false
+  return !location.hostname.endsWith('github.io')
 }
 
 function cloudPayload() {
@@ -1129,7 +1132,7 @@ function openEntry() {
   if (note) {
     note.textContent = cloudEnabled()
       ? ''
-      : '当前地址没有云端服务，请用 http://192.168.1.156:8787/ 打开后再登录或注册。'
+      : '当前地址没有云端服务，请用电脑上启动的服务地址（例如 http://192.168.1.156:8899/）打开。'
   }
   if (!dialog.open) dialog.showModal()
   setTimeout(() => { try { $('loginEmail').focus() } catch {} }, 60)
