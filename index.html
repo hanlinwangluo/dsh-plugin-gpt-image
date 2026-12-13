@@ -387,28 +387,51 @@ function renderModes() {
     chip.append(x)
     box.append(chip)
   }
-  if (state.forceImage) add('🎨 绘图模式', () => { state.forceImage = false })
+  for (const key of state.skills) {
+    const meta = SKILLS[key]
+    if (meta) add(meta.label, () => { state.skills = state.skills.filter(item => item !== key) })
+  }
   if (state.think) add('🧠 深入思考', () => { state.think = false })
 }
 
 // ---------------- 插件 ----------------
 const PLUGINS = [
-  { key: '创建图像', icon: '🖼', run: () => { state.forceImage = true } },
-  { key: '绘图', icon: '🖌', run: () => { state.forceImage = true } },
-  { key: '深度研究', icon: '🔭', run: () => {
-      state.think = true
-      $('prompt').value = '请对下面这个问题做深入研究：多角度分析、给出依据与结论。\n\n'
-    } },
-  { key: '搜索', icon: '🌐', run: () => {
-      alert('搜索需要联网检索服务，你的中转只提供对话/生图接口，这条只能提示。\n\n替代：把网页内容粘贴进来，或截图给我看图。')
-    } },
-  { key: '学习', icon: '📖', run: () => {
-      $('prompt').value = '请用循序渐进的方式给我讲解，先给结论，再分步解释，最后给练习题：\n\n'
-    } },
-  { key: '财务', icon: '💹', run: () => {
-      $('prompt').value = '请从财务角度分析（收入、成本、现金流、风险）：\n\n'
-    } },
+  { key: '创建图像', icon: '🖼', skill: 'image' },
+  { key: '绘图', icon: '🖌', skill: 'image' },
+  { key: '深度研究', icon: '🔭', skill: 'research' },
+  { key: '搜索', icon: '🌐', skill: 'search' },
+  { key: '学习', icon: '📖', skill: 'study' },
+  { key: '财务', icon: '💹', skill: 'finance' },
 ]
+
+const SKILLS = {
+  image: { label: '🎨 绘图模式', hint: '', exclusive: true },
+  research: { label: '🔭 深度研究', hint: '请深入研究：多角度分析，给出依据与结论。' },
+  study: { label: '📖 学习', hint: '请循序渐进讲解：先给结论，再分步解释，最后给练习题。' },
+  finance: { label: '💹 财务', hint: '请从财务角度分析：收入、成本、现金流、风险。' },
+}
+
+state.skills = Array.isArray(state.skills) ? state.skills.filter(key => SKILLS[key]) : []
+if (state.forceImage && !state.skills.includes('image')) state.skills.push('image')
+delete state.forceImage
+
+function toggleSkill(key) {
+  if (key === 'search') {
+    alert('搜索需要联网检索服务，你的中转只提供对话/生图接口。\n\n替代：把网页内容粘贴进来，或截图给我看图。')
+    return
+  }
+  const meta = SKILLS[key]
+  if (!meta) return
+  if (state.skills.includes(key)) {
+    state.skills = state.skills.filter(item => item !== key)
+  } else if (meta.exclusive) {
+    state.skills = [key]
+  } else {
+    state.skills = [...state.skills.filter(item => !SKILLS[item]?.exclusive), key]
+  }
+  save()
+  renderModes()
+}
 
 function renderPlugins(query = '') {
   const box = $('pluginList')
@@ -429,7 +452,7 @@ function renderPlugins(query = '') {
     const label = document.createElement('span')
     label.textContent = item.key
     const tag = document.createElement('small')
-    tag.textContent = '插件'
+    tag.textContent = state.skills.includes(item.skill) ? '已启用' : '插件'
     row.append(icon, label, tag)
     box.append(row)
   }
@@ -442,11 +465,12 @@ $('pluginList').addEventListener('click', event => {
   const item = PLUGINS.find(plugin => plugin.key === key)
   $('pluginSheet').classList.add('hide')
   if (!item) return
-  item.run()
-  save(); renderModes(); $('prompt').focus()
+  toggleSkill(item.skill)
+  $('prompt').focus()
 })
 const MENTIONS = [
-  ...PLUGINS.map(plugin => ({ key: plugin.key, icon: plugin.icon, hint: '插件', run: plugin.run })),
+  ...PLUGINS.map(plugin => ({ key: plugin.key, icon: plugin.icon, hint: '插件', run: () => toggleSkill(plugin.skill) })),
+  { key: '深入思考', icon: '🧠', hint: '', run: () => { state.think = !state.think } },
   { key: '新会话', icon: '＋', hint: '', run: () => $('newChat').click() },
   { key: '清空当前会话', icon: '🗑', hint: '', run: () => {
       const session = current(); session.messages = []; session.title = '新会话'; save(); renderSessions(); render()
@@ -534,9 +558,10 @@ async function send() {
   }
   save(); renderSessions()
 
-  const genIntent = state.forceImage || wantsImage(text || '')
-  if (state.forceImage) { state.forceImage = false; save(); renderModes() }
-  const hasImage = images.length > 0
+  const skills = state.skills.slice()
+  const hints = skills.map(key => SKILLS[key]?.hint).filter(Boolean).join('\n')
+  const genIntent = skills.includes('image') || wantsImage(text || '')
+  if (skills.includes('image')) { state.skills = skills.filter(key => key !== 'image'); save(); renderModes() }
 
   if (genIntent) return generateImage(session, text || files[0] || '按附件内容生成图片', images)
 
@@ -546,7 +571,8 @@ async function send() {
   try {
     const history = session.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content || '（图片）' }))
     const parts = []
-    if (text) parts.push({ type: 'text', text })
+    if (text) parts.push({ type: 'text', text: hints ? text + '\n\n' + hints : text })
+    else if (hints) parts.push({ type: 'text', text: hints })
     if (fileText) parts.push({ type: 'text', text: fileText })
     for (const src of images) parts.push({ type: 'image_url', image_url: { url: src } })
     const content = parts.some(p => p.type === 'image_url') || parts.length > 1 ? parts : (text || '（见图）')
