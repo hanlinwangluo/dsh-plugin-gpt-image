@@ -397,9 +397,7 @@ function renderModes() {
 // ---------------- 插件 ----------------
 const PLUGINS = [
   { key: '创建图像', icon: '🖼', skill: 'image' },
-  { key: '绘图', icon: '🖌', skill: 'image' },
   { key: '深度研究', icon: '🔭', skill: 'research' },
-  { key: '搜索', icon: '🌐', skill: 'search' },
   { key: '学习', icon: '📖', skill: 'study' },
   { key: '财务', icon: '💹', skill: 'finance' },
 ]
@@ -416,10 +414,6 @@ if (state.forceImage && !state.skills.includes('image')) state.skills.push('imag
 delete state.forceImage
 
 function toggleSkill(key) {
-  if (key === 'search') {
-    alert('搜索需要联网检索服务，你的中转只提供对话/生图接口。\n\n替代：把网页内容粘贴进来，或截图给我看图。')
-    return
-  }
   const meta = SKILLS[key]
   if (!meta) return
   if (state.skills.includes(key)) {
