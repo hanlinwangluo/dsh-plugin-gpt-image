@@ -303,7 +303,7 @@ async function configure(config, patch) {
     changed = true
   }
 
-  if (Object.hasOwn(patch, 'baseUrl')) {
+  if (Object.hasOwn(patch, 'baseUrl') && text(patch.baseUrl) !== undefined) {
     const baseUrl = text(patch.baseUrl)
     if (baseUrl === undefined) throw new Error('baseUrl must be a non-empty http(s) URL')
     let parsed
@@ -317,7 +317,7 @@ async function configure(config, patch) {
     changed = true
   }
 
-  if (Object.hasOwn(patch, 'model')) {
+  if (Object.hasOwn(patch, 'model') && text(patch.model) !== undefined) {
     const model = text(patch.model)
     if (model === undefined) throw new Error('model must be a non-empty string')
     if (model.length > 200) throw new Error('model is longer than 200 characters')
@@ -1527,6 +1527,23 @@ async function listChatModels(settings, signal) {
   return ids.filter(id => typeof id === 'string' && !id.startsWith('gpt-image-'))
 }
 
+/** Human-readable summary of the HTTP route registration. */
+function routeNote() {
+  const expected = 6
+  const count = ROUTE_STATUS.registered.length
+  if (ROUTE_STATUS.error !== undefined) return ` | routes: ${count}/${expected} registered, error: ${ROUTE_STATUS.error}`
+  if (!ROUTE_STATUS.serviceFound) return ' | routes: webServer service not found'
+  if (count < expected) return ` | routes: only ${count}/${expected} registered`
+  return ''
+}
+
+/** Diagnostics for the HTTP route registration. */
+const ROUTE_STATUS = {
+  serviceFound: false,
+  registered: [],
+  error: undefined,
+}
+
 /** Diagnostics for the chat-provider registration, readable from a settings route. */
 const CHAT_STATUS = {
   serviceFound: false,
@@ -1731,7 +1748,7 @@ function activate(ctx, config) {
       schema: STATE_SCHEMA,
       render: (_args, value) => [{
         type: 'text',
-        text: `Image configuration: baseUrl ${value.baseUrl}, model ${value.model}, size ${value.size}, quality ${value.quality}, background ${value.background}, outputDir ${value.outputDir}, image key ${value.hasApiKey ? `saved (${value.apiKeyHint})` : 'not set'}; chat endpoint ${value.chatBaseUrl}, chat model ${value.chatModel}, chat key ${value.hasChatApiKey ? `saved (${value.chatApiKeyHint})` : 'not set'}.`,
+        text: `Image configuration: baseUrl ${value.baseUrl}, model ${value.model}, size ${value.size}, quality ${value.quality}, background ${value.background}, outputDir ${value.outputDir}, image key ${value.hasApiKey ? `saved (${value.apiKeyHint})` : 'not set'}; chat endpoint ${value.chatBaseUrl}, chat model ${value.chatModel}, chat key ${value.hasChatApiKey ? `saved (${value.chatApiKeyHint})` : 'not set'}.${routeNote()}`
       }],
     },
     isConcurrencySafe: () => true,
@@ -1827,12 +1844,26 @@ function activate(ctx, config) {
 
   const webServer = ctx.get('webServer')
   if (webServer !== undefined && typeof webServer.register === 'function') {
-    const register = (path, handler) => ctx.effect(() => webServer.register({ kind: 'exact', path, handler }))
+    ROUTE_STATUS.serviceFound = true
+    const register = (path, handler) => {
+      try {
+        ctx.effect(() => webServer.register({ kind: 'exact', path, handler, auth: 'anonymous' }))
+        ROUTE_STATUS.registered.push(path)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        ROUTE_STATUS.error = message
+        try {
+          console.error('[gpt-image] route registration failed for', path, message)
+        } catch {}
+      }
+    }
     register(ROUTES.config, (req, res) => handleConfigRoute(req, res, ctx, config))
     register(ROUTES.models, (req, res) => handleModelsRoute(req, res, config))
     register(ROUTES.test, (req, res) => handleTestRoute(req, res, config))
     register(ROUTES.gallery, (req, res) => handleGalleryRoute(req, res, ctx, config))
     register(ROUTES.file, (req, res) => handleFileRoute(req, res, ctx, config))
     register(ROUTES.chat, (req, res) => handleChatRoute(req, res, config))
+  } else {
+    ROUTE_STATUS.error = 'webServer service not available'
   }
 }
