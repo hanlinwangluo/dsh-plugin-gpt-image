@@ -1170,18 +1170,6 @@ $('doLogin').onclick = async () => {
 
 $('doRegister').onclick = () => { location.href = '/register' }
 
-$('doRegisterInline').onclick = async () => {
-  if (!readCredentials()) return
-  try {
-    const result = await cloudApi('/api/register', { method: 'POST', body: { email: $('loginEmail').value.trim(), password: $('loginPassword').value } })
-    CLOUD.token = result.token
-    localStorage.setItem('gpt-cloud-token', result.token)
-    $('loginDialog').close()
-    try { await cloudRefreshMe() } catch {}
-    await openDev()
-  } catch (error) { alert('注册失败：' + error.message) }
-}
-
 function readCredentials() {
   const email = ($('loginEmail').value || '').trim()
   const password = $('loginPassword').value || ''
