@@ -217,6 +217,15 @@ delete state.key
 if (!state.sessions.length) state.sessions = [{ id: uid(), title: '新会话', created: Date.now(), messages: [] }]
 if (!state.currentId || !state.sessions.some(s => s.id === state.currentId)) state.currentId = state.sessions[0].id
 
+// 云端状态（提前定义，供其它函数安全引用）
+const CLOUD = (globalThis.__cloud ??= {
+  token: localStorage.getItem('gpt-cloud-token') || '',
+  apiKey: localStorage.getItem('gpt-api-key') || '',
+  workspaces: [],
+  active: '',
+  timer: 0,
+})
+
 let attachments = []
 const $ = id => document.getElementById(id)
 const log = $('log')
@@ -874,14 +883,6 @@ async function imageViaKey(session, prompt, images) {
 }
 
 // ---------------- 云端账号与同步 ----------------
-const CLOUD = {
-  token: localStorage.getItem('gpt-cloud-token') || '',
-  apiKey: localStorage.getItem('gpt-api-key') || '',
-  workspaces: [],
-  active: '',
-  timer: 0,
-}
-
 function keyMode() { return Boolean(CLOUD.apiKey) }
 
 async function keyApi(path, body) {
@@ -1034,9 +1035,14 @@ function renderAccount(me) {
   body.append(hint)
 }
 
+function openEntry() {
+  const dialog = $('loginDialog')
+  if (!dialog.open) dialog.showModal()
+}
+
 async function cloudStart() {
   if (!cloudEnabled()) return
-  if (!CLOUD.token) { $('loginDialog').showModal(); return }
+  if (!CLOUD.token && !CLOUD.apiKey) { openEntry(); return }
   try {
     const me = await cloudRefreshMe()
     await cloudPull()
@@ -1089,7 +1095,8 @@ $('useApiKey').onclick = async () => {
 }
 
 $('account').onclick = async () => {
-  if (!CLOUD.token) { $('loginDialog').showModal(); return }
+  if (!cloudEnabled()) { alert('云端账号需要从服务地址打开：http://192.168.1.156:8787/ （同一 Wi-Fi）。当前是本地模式。'); return }
+  if (!CLOUD.token) { openEntry(); return }
   try { renderAccount(await cloudRefreshMe()) } catch {}
   $('accountDialog').showModal()
 }
