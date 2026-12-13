@@ -1132,7 +1132,8 @@ async function cloudRefreshMe() {
   CLOUD.workspaces = me.workspaces ?? []
   CLOUD.active = localStorage.getItem('gpt-cloud-ws') || CLOUD.workspaces[0]?.id || ''
   if (!CLOUD.workspaces.some(ws => ws.id === CLOUD.active)) CLOUD.active = CLOUD.workspaces[0]?.id ?? ''
-  localStorage.setItem('gpt-cloud-ws', CLOUD.active)
+  if (CLOUD.active) localStorage.setItem('gpt-cloud-ws', CLOUD.active)
+  else localStorage.removeItem('gpt-cloud-ws')
   $('usage').dataset.cloud = me.email
   return me
 }
