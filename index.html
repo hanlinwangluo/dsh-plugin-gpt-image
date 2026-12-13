@@ -1085,7 +1085,8 @@ $('doLogin').onclick = async () => {
     CLOUD.token = result.token
     localStorage.setItem('gpt-cloud-token', result.token)
     $('loginDialog').close()
-    await cloudStart()
+    try { await cloudRefreshMe() } catch {}
+    await openDev()
   } catch (error) { alert('登录失败：' + error.message) }
 }
 
@@ -1095,7 +1096,7 @@ $('doRegister').onclick = async () => {
     CLOUD.token = result.token
     localStorage.setItem('gpt-cloud-token', result.token)
     $('loginDialog').close()
-    await cloudStart()
+    try { await cloudRefreshMe() } catch {}
     await openDev()
   } catch (error) { alert('注册失败：' + error.message) }
 }
@@ -1197,11 +1198,14 @@ function renderDev(me) {
 }
 
 async function openDev() {
-  if (!cloudEnabled()) { alert('开发者页面需要通过服务地址打开：http://192.168.1.156:8787/'); return }
   if (!CLOUD.token) { openEntry(); return }
-  const me = await cloudRefreshMe()
-  renderDev(me)
-  if (!$('devDialog').open) $('devDialog').showModal()
+  try {
+    const me = await cloudRefreshMe()
+    renderDev(me)
+    if (!$('devDialog').open) $('devDialog').showModal()
+  } catch (error) {
+    alert('打开开发者页面失败：' + error.message)
+  }
 }
 
 $('devCreate').onclick = async () => {

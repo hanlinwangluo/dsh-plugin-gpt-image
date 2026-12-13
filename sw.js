@@ -1,4 +1,5 @@
-// 鏋佺畝绂荤嚎澹筹細闈欐€佽祫婧愮紦瀛樹紭鍏堬紝API 璇锋眰鐩存帴璧扮綉缁溿€?const CACHE = 'gpt-relay-v19'
+// 网络优先：始终先取最新页面，只有离线时才回退到缓存（避免旧版本被缓存卡住）
+const CACHE = 'gpt-relay-v20'
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.png']
 
 self.addEventListener('install', event => {
@@ -14,13 +15,16 @@ self.addEventListener('activate', event => {
 })
 
 self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url)
-  if (url.origin !== location.origin || event.request.method !== 'GET') return
+  const request = event.request
+  const url = new URL(request.url)
+  if (url.origin !== location.origin || request.method !== 'GET') return
   event.respondWith(
-    caches.match(event.request).then(hit => hit || fetch(event.request).then(response => {
-      const copy = response.clone()
-      caches.open(CACHE).then(cache => cache.put(event.request, copy)).catch(() => {})
-      return response
-    }).catch(() => hit))
+    fetch(request)
+      .then(response => {
+        const copy = response.clone()
+        caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {})
+        return response
+      })
+      .catch(() => caches.match(request).then(hit => hit ?? caches.match('./index.html'))),
   )
 })
