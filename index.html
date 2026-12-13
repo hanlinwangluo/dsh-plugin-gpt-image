@@ -142,7 +142,7 @@
 </section>
 <dialog id="loginDialog">
   <h3 style="margin:0 0 4px">登录云端</h3>
-  <div class="muted" style="margin-bottom:6px">会话和设置会同步到你的服务，密钥只留本机</div>
+  <div class="muted" style="margin-bottom:6px">必须登录账号或使用 API 密钥才能开始对话；会话与设置会同步到你的服务</div>
   <label>邮箱</label>
   <input id="loginEmail" type="email" placeholder="you@example.com">
   <label>密码（至少 6 位）</label>
@@ -151,8 +151,7 @@
     <button class="primary" id="doLogin">登录</button>
     <button id="doRegister">注册</button>
     <span style="flex:1"></span>
-    <button id="loginLater">本地使用</button>
-    <button id="skipConfig">先配置中转</button>
+
   </div>
   <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
   <div class="muted" style="margin-bottom:6px">或者：直接用 API 密钥进入</div>
@@ -615,6 +614,7 @@ $('file').onchange = async () => {
 
 // ---------------- 发送 ----------------
 async function send() {
+  if (!CLOUD.token && !CLOUD.apiKey) { openEntry(); return }
   const text = $('prompt').value.trim()
   if (!text && !attachments.length) return
   const session = current()
@@ -1100,19 +1100,10 @@ $('doRegister').onclick = async () => {
   } catch (error) { alert('注册失败：' + error.message) }
 }
 
-$('loginDialog').addEventListener('cancel', event => { event.preventDefault(); $('loginDialog').close() })
+$('loginDialog').addEventListener('cancel', event => event.preventDefault())
+$('loginDialog').addEventListener('click', event => { if (event.target === $('loginDialog')) event.stopPropagation() })
 
-$('loginLater').onclick = () => $('loginDialog').close()
 
-$('skipConfig').onclick = () => {
-  $('loginDialog').close()
-  $('base').value = state.base
-  $('chatKey').value = state.chatKey
-  $('imageKey').value = state.imageKey
-  $('chatModel').value = state.chatModel
-  $('imgModel').value = state.imgModel
-  if (!$('settings').open) $('settings').showModal()
-}
 
 $('useApiKey').onclick = async () => {
   const value = $('apiKeyInput').value.trim()
