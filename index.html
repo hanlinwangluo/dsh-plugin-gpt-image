@@ -155,10 +155,29 @@
     <button id="skipConfig">先配置中转</button>
   </div>
   <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
-  <div class="muted" style="margin-bottom:6px">或者：直接用 API 密钥进入（密钥在开发者页面创建）</div>
+  <div class="muted" style="margin-bottom:6px">或者：直接用 API 密钥进入</div>
+  <div class="muted" style="margin-bottom:6px;font-size:11.5px">密钥创建位置：先「注册」或「登录」，进入开发者页面（账号 / 云端 → 开发者）点「创建 API 密钥」。没有账号就拿不到密钥。</div>
   <input id="apiKeyInput" placeholder="sk_...">
   <div class="bar" style="margin-top:10px">
     <button id="useApiKey" class="primary">用密钥进入</button>
+  </div>
+</dialog>
+
+<dialog id="devDialog" style="width:min(96vw,720px)">
+  <h3 style="margin:0 0 4px">API 密钥</h3>
+  <div class="muted" style="font-size:12px;margin-bottom:10px">每个密钥对应一个独立工作区，会话记录互不可见。密钥只在创建时完整显示，请自行保存。</div>
+  <div id="devBody"></div>
+  <div class="bar" style="margin-top:14px">
+    <button class="primary" id="devCreate">创建 API 密钥</button>
+    <span style="flex:1"></span>
+    <button id="devClose">关闭</button>
+  </div>
+  <hr style="border:none;border-top:1px solid var(--line);margin:14px 0">
+  <div class="muted" style="font-size:12px;line-height:1.7">
+    调用示例（把 sk_xxx 换成你的密钥）<br>
+    <code>POST /api/v1/chat</code> 头：<code>x-api-key: sk_xxx</code><br>
+    体：<code>{"sessionId":"任意id","messages":[{"role":"user","content":"你好"}]}</code><br>
+    <code>POST /api/v1/image</code> 体：<code>{"prompt":"一只猫","size":"1024x1024"}</code>
   </div>
 </dialog>
 
@@ -1030,6 +1049,11 @@ function renderAccount(me) {
     line.textContent = '当前以 API 密钥模式使用：' + CLOUD.apiKey.slice(0, 10) + '…'
     body.append(line)
   }
+  const devButton = document.createElement('button')
+  devButton.textContent = '开发者 · API 密钥'
+  devButton.style.cssText = 'margin-top:10px;padding:6px 10px'
+  devButton.onclick = () => openDev()
+  body.append(devButton)
   const hint = document.createElement('div')
   hint.style.marginTop = '10px'
   hint.textContent = '每个工作区有独立的 API 密钥与会话记录；调用方式：POST /api/v1/chat（请求头 x-api-key）。'
@@ -1072,6 +1096,7 @@ $('doRegister').onclick = async () => {
     localStorage.setItem('gpt-cloud-token', result.token)
     $('loginDialog').close()
     await cloudStart()
+    await openDev()
   } catch (error) { alert('注册失败：' + error.message) }
 }
 
@@ -1128,6 +1153,77 @@ $('newWorkspace').onclick = async () => {
     renderAccount(await cloudRefreshMe())
   } catch (error) { alert('创建失败：' + error.message) }
 }
+
+function maskKey(value) {
+  return value.slice(0, 6) + '******' + value.slice(-4)
+}
+
+function renderDev(me) {
+  const body = $('devBody')
+  body.innerHTML = ''
+  const table = document.createElement('div')
+  table.style.cssText = 'display:flex;flex-direction:column;gap:6px'
+  const head = document.createElement('div')
+  head.style.cssText = 'display:grid;grid-template-columns:1.2fr 1.4fr 0.8fr 0.9fr 60px;gap:8px;font-size:12px;color:var(--muted);padding:4px 6px'
+  head.innerHTML = '<span>名称</span><span>Key</span><span>工作区</span><span>创建日期</span><span>操作</span>'
+  table.append(head)
+  CLOUD.workspaces.forEach((workspace, index) => {
+    const row = document.createElement('div')
+    row.style.cssText = 'display:grid;grid-template-columns:1.2fr 1.4fr 0.8fr 0.9fr 60px;gap:8px;align-items:center;font-size:12.5px;padding:8px 6px;border:1px solid var(--line);border-radius:10px'
+    const name = document.createElement('span')
+    name.textContent = workspace.name
+    const key = document.createElement('code')
+    key.textContent = maskKey(workspace.api_key)
+    key.title = '点击复制完整密钥'
+    key.style.cursor = 'pointer'
+    key.onclick = () => { navigator.clipboard?.writeText(workspace.api_key); key.textContent = '已复制' }
+    const project = document.createElement('span')
+    project.textContent = workspace.id === CLOUD.active ? '当前' : '项目 ' + (index + 1)
+    const date = document.createElement('span')
+    date.textContent = workspace.created ? new Date(workspace.created).toLocaleDateString('zh-CN') : '—'
+    const actions = document.createElement('span')
+    const del = document.createElement('button')
+    del.textContent = '删除'
+    del.style.cssText = 'padding:2px 8px;font-size:12px'
+    del.onclick = async () => {
+      if (!confirm('删除工作区「' + workspace.name + '」？它的会话记录也会一起删除。')) return
+      try {
+        await cloudApi('/api/workspaces/' + workspace.id, { method: 'DELETE' })
+        renderDev(await cloudRefreshMe())
+        renderAccount(await cloudRefreshMe())
+      } catch (error) { alert(error.message) }
+    }
+    actions.append(del)
+    row.append(name, key, project, date, actions)
+    table.append(row)
+  })
+  body.append(table)
+  const hint = document.createElement('div')
+  hint.className = 'muted'
+  hint.style.marginTop = '10px'
+  hint.textContent = '中转密钥是给「密钥调用」用的：在那个工作区点「设置中转密钥」绑定一次，外部用 /api/v1/chat 就会走它。'
+  body.append(hint)
+}
+
+async function openDev() {
+  if (!cloudEnabled()) { alert('开发者页面需要通过服务地址打开：http://192.168.1.156:8787/'); return }
+  if (!CLOUD.token) { openEntry(); return }
+  const me = await cloudRefreshMe()
+  renderDev(me)
+  if (!$('devDialog').open) $('devDialog').showModal()
+}
+
+$('devCreate').onclick = async () => {
+  const name = prompt('密钥名称', '密钥 ' + (CLOUD.workspaces.length + 1))
+  if (!name) return
+  try {
+    await cloudApi('/api/workspaces', { method: 'POST', body: { name } })
+    renderDev(await cloudRefreshMe())
+    renderAccount(await cloudRefreshMe())
+  } catch (error) { alert('创建失败：' + error.message) }
+}
+
+$('devClose').onclick = () => $('devDialog').close()
 
 // 保存时顺带同步到云端
 globalThis.__cloudTouch = cloudSchedulePush
