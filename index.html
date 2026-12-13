@@ -199,9 +199,10 @@
   <h3 style="margin:0 0 4px">设置</h3>
   <label>中转站接口</label>
   <input id="base" placeholder="https://ai.stjapi.com">
-  <label>API 密钥</label>
-  <input id="chatKey" type="password" placeholder="sk-...">
-  <input id="imageKey" type="hidden">
+  <label>对话密钥</label>
+  <input id="chatKey" type="password" placeholder="sk-...（对话用）">
+  <label>生图密钥（留空则用对话密钥）</label>
+  <input id="imageKey" type="password" placeholder="sk-...（生图用，可留空）">
   <input id="chatModel" type="hidden">
   <input id="imgModel" type="hidden">
   <div class="bar" style="margin-top:16px">
@@ -808,7 +809,7 @@ $('cancel').onclick = () => dialog.close()
 $('save').onclick = async () => {
   state.base = $('base').value.trim() || 'https://ai.stjapi.com'
   state.chatKey = $('chatKey').value.trim()
-  state.imageKey = state.chatKey
+  state.imageKey = $('imageKey').value.trim() || state.chatKey
   if (!$('model').value) state.chatModel = state.chatModel || 'gpt-5.6-terra'
   save(); dialog.close(); fillModels(); updateUsage()
   await loadModels()
@@ -817,7 +818,7 @@ $('save').onclick = async () => {
 $('test').onclick = async () => {
   const base = ($('base').value.trim() || 'https://ai.stjapi.com').replace(/\/+$/, '')
   const chatKey = $('chatKey').value.trim()
-  const imageKey = chatKey
+  const imageKey = $('imageKey').value.trim() || chatKey
   const chatModel = state.chatModel || 'gpt-5.6-terra'
   const lines = []
   const probe = async (label, path, init, key) => {
